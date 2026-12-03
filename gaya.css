@@ -1,0 +1,38 @@
+:root{--hijau:#1f6f4a;--abu:#f3f4f2;--garis:#d6d9d4;--teks:#1d2320;--merah:#b3261e;--kuning:#fff4d6}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--teks);background:#fff;font-size:15px}
+.atas{background:var(--hijau);color:#fff;padding:10px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.atas small{opacity:.85}
+.atas nav a,.atas nav button{color:#fff;margin-left:12px;text-decoration:none;background:none;border:0;font:inherit;cursor:pointer}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem}h2{font-size:1.1rem;margin-top:24px}
+table{border-collapse:collapse;width:100%;margin:8px 0}
+th,td{border:1px solid var(--garis);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--abu)}
+td.angka,th.angka{text-align:right}
+.kartu{border:1px solid var(--garis);border-radius:8px;padding:12px 14px;margin:12px 0}
+.label{display:inline-block;padding:2px 8px;border-radius:10px;background:var(--abu);font-size:.85em}
+.label.merah{background:#fde2e0;color:var(--merah)}
+.label.kuning{background:var(--kuning)}
+button,.tombol{background:var(--hijau);color:#fff;border:0;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer;margin:4px 4px 4px 0;text-decoration:none;display:inline-block}
+button.kedua{background:#fff;color:var(--hijau);border:1px solid var(--hijau)}
+button.bahaya{background:var(--merah)}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--garis);border-radius:6px;width:100%}
+textarea{min-height:60px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+label{display:block;font-size:.9em;margin-bottom:6px}
+.pesan{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:8px;max-width:90%;z-index:9}
+.pesan.galat{background:var(--merah)}
+.cari-hasil{border:1px solid var(--garis);max-height:220px;overflow:auto;background:#fff}
+.cari-hasil div{padding:6px 8px;cursor:pointer;border-bottom:1px solid var(--abu)}
+.cari-hasil div:hover{background:var(--abu)}
+.kecil{font-size:.85em;color:#555}
+.tabel-gulir{overflow-x:auto}
+@media print{.atas,.jangan-cetak,.pesan{display:none!important}main{max-width:none;padding:0}body{font-family:"Times New Roman",serif;font-size:12pt}}
+.surat{max-width:21cm;margin:0 auto;font-family:"Times New Roman",serif;font-size:12pt;line-height:1.4}
+.surat .kop{text-align:center;border-bottom:3px double #000;padding-bottom:6px;margin-bottom:12px}
+.surat table td,.surat table th{border:1px solid #000}
+.surat .tanpa-garis td{border:0;padding:1px 4px}
+.surat .ttd{width:45%;margin-left:55%;text-align:center;margin-top:24px}
+.surat .sistem{font-size:9pt;border:1px dashed #777;padding:4px 6px;margin-top:16px}
