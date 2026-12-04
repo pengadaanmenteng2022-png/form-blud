@@ -108,3 +108,64 @@ dl.data dd{margin:2px 0 0;font-weight:500}
   .halaman-baru{page-break-before:always;margin-top:0}
   @page{size:A4;margin:1.5cm 2cm}
 }
+/* ===== versi 3 (4 Des 2026): judul halaman, notis, pita status, tabel padat, HP ===== */
+.remah{font-size:.85em;color:var(--redup);margin:2px 0 4px}
+.remah a{color:var(--redup)}
+.atas nav a.aktif{background:rgba(255,255,255,.22);font-weight:600}
+.atas .sebagai{display:flex;align-items:center;gap:6px;color:#fff;font-size:.85em;margin:0 6px}
+.atas .sebagai select{width:auto;padding:3px 6px;margin:0;font-size:.9em}
+.atas .nama-akun{display:none}
+.tombol-menu{display:none;background:none;border:1px solid rgba(255,255,255,.5);font-size:1.2rem;padding:4px 10px;margin:0}
+.notis{border-radius:10px;padding:12px 14px;margin:12px 0;border:1px solid}
+.notis.hijau{background:var(--hijau-muda);border-color:#b7dcc6;color:#174d34}
+.notis.kuning{background:var(--kuning);border-color:#f0d58a;color:#5c4100}
+.notis.merah{background:var(--merah-muda);border-color:#f3b8b2;color:var(--merah)}
+.pita .kalimat-status{margin:0 0 4px;font-size:1.02rem}
+.ajakan{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--hijau-muda);color:#174d34}
+.ajakan .tombol{margin-left:6px}
+.jejak-ringkas{display:none}
+.kemajuan{height:8px;background:var(--garis);border-radius:4px;overflow:hidden;margin-top:6px}
+.kemajuan span{display:block;height:100%;background:var(--hijau)}
+.tabel-barang td{vertical-align:top}
+.tabel-barang .info-barang{margin-top:4px}
+.kontrol-barang{margin-top:6px;max-width:520px}
+.kontrol-barang label{margin:0}
+.baris-tombol{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.kotak-kembalikan{margin-top:10px;padding:10px;border:1px dashed var(--merah);border-radius:8px;background:#fff8f7}
+details.lipat summary{cursor:pointer}
+details.lipat[open] summary{margin-bottom:8px}
+.daftar-draf{margin:0;padding-left:18px}
+.daftar-draf li{margin:6px 0}
+@media (max-width:700px){
+  body{font-size:15px}
+  .atas{padding:8px 14px}
+  .atas .siapa-wadah{display:none}
+  .tombol-menu{display:inline-block}
+  .atas nav{display:none;width:100%;flex-direction:column;align-items:stretch;padding-top:6px}
+  body.menu-buka .atas nav{display:flex}
+  .atas nav a,.atas nav button{padding:10px 8px;text-align:left}
+  .atas .nama-akun{display:block;opacity:.85;font-size:.85em;padding:8px 8px 0;border-top:1px solid rgba(255,255,255,.25)}
+  .atas .sebagai{margin:6px 8px}
+  main{padding:12px 12px 60px}
+  h1{font-size:1.2rem}
+  .jejak{display:none}
+  .jejak-ringkas{display:block;margin:8px 0}
+  .baris-tombol>*,.kartu>.tombol{width:100%;text-align:center;margin:3px 0}
+  .aksi-bawah{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0}
+  .aksi-bawah button,.aksi-bawah .tombol{flex:1;text-align:center;margin:0;padding:10px 6px}
+  .aksi-bawah .kecil{display:none}
+  /* tabel menjadi kartu */
+  table.tabel-barang,table.tabel-kartu{background:none}
+  .tabel-barang thead,.tabel-kartu thead{display:none}
+  .tabel-barang tr,.tabel-kartu tr{display:block;border:1px solid var(--garis);border-radius:8px;margin:8px 0;padding:6px 10px;background:#fff}
+  .tabel-barang td,.tabel-kartu td{display:flex;justify-content:space-between;gap:10px;border:0;padding:4px 0;text-align:right}
+  .tabel-barang td::before,.tabel-kartu td::before{content:attr(data-label);color:var(--redup);font-size:.85em;text-align:left;flex:none}
+  .tabel-barang td[data-label="Barang"],.tabel-barang td[data-label="No"]{display:block;text-align:left}
+  .tabel-barang td[data-label="Barang"]::before,.tabel-barang td[data-label="No"]::before{display:none}
+  .tabel-barang td[data-label="No"]{font-size:.8em;color:var(--hijau);font-weight:600}
+  .tabel-barang tfoot tr{background:var(--abu)}
+  .tabel-barang tfoot td{display:flex}
+  .tabel-barang tfoot td:first-child{display:none}
+  .tabel-barang tfoot td:last-child::before{content:"Total";font-weight:700;color:var(--teks)}
+  .ajakan .tombol{display:block;margin:8px 0 0;text-align:center}
+}
