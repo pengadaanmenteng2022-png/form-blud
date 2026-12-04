@@ -534,7 +534,7 @@ async function detailPaket(id) {
     q(sb.from('formulir_item').select('*').eq('paket_id', id).order('urut')),
     q(sb.from('surat').select('id,jenis,nomor,tanggal,status,ttd_basah_pada,batas_ttd_basah').or(`paket_id.eq.${id}${k.induk_paket_id ? ',paket_id.eq.' + k.induk_paket_id : ''}`).order('nomor_urut')),
     q(sb.from('paraf_log').select('*, pegawai(nama)').eq('paket_id', id).order('id')),
-    rpc('checklist_spj', { p_paket: id })]);
+    rpc('checklist_pembayaran', { p_paket: id })]);
   const bisaUbah = ['cek_katalog', 'persiapan', 'dikembalikan_ke_ppk'].includes(k.status);
   const pilih = (arr, v) => arr.map(([a, b]) => `<option value="${a}" ${a === (v ?? '') ? 'selected' : ''}>${esc(b)}</option>`).join('');
   const tahap = ['cek_katalog', 'persiapan', 'dikirim_ke_pp', 'pemilihan'];
@@ -613,20 +613,31 @@ async function detailPaket(id) {
     $('#sesuai').onclick = async () => { await rpc('reviu_pp', { p_paket: id, p_sesuai: true, p_catatan: $('#cat-reviu').value || null }); ulang(); };
     $('#tolak').onclick = async () => { await rpc('reviu_pp', { p_paket: id, p_sesuai: false, p_catatan: $('#cat-reviu').value }); ulang(); };
   }
-  // Checklist SPJ
+  // Checklist kelengkapan pembayaran (hanya berkas wajib ke Bendahara yang dicetak)
   const bisaCentang = punya('pptk') || punya('ppk') || punya('pengadministrasi') || punya('admin');
-  const sudah = spj.filter(s => s.sudah).length;
-  const grup = (pihak, judul) => { const d = spj.filter(s => s.pihak === pihak); return d.length ? `<h4>${judul}</h4><ul class="ceklis">${d.map(s => `<li><label class="centang"><input type="checkbox" data-spj="${s.syarat_id}" ${s.sudah ? 'checked' : ''} ${bisaCentang ? '' : 'disabled'}> ${esc(s.uraian)}${s.keterangan ? ` <span class="kecil">(${esc(s.keterangan)})</span>` : ''}</label></li>`).join('')}</ul>` : ''; };
-  $('#spj').innerHTML = kotak(`Checklist berkas SPJ <span class="kecil">${sudah}/${spj.length} lengkap</span>`, `
-    <p class="kecil">Berdasarkan jenis belanja <b>${esc(NAMA_JENIS_BELANJA[k.jenis_belanja])}</b> dan nilai ${rp(k.nilai_hps || k.nilai_perkiraan)} (butir ${spj[0]?.butir ?? '-'} Lampiran I SE Sekda 84/2019, ditambah SE Sekda 43/2023). Daftar ini juga dilampirkan pada Nota Dinas.</p>
-    ${grup('bendahara', 'Untuk pengajuan pembayaran ke Bendahara')}${grup('pptk', 'Tanggung jawab PPTK')}`, 'PPTK / PPK / Pengadministrasi');
+  const wajib = spj.filter(s => s.pihak === 'bendahara' && s.berlaku !== false);
+  const arsip = spj.filter(s => s.pihak !== 'bendahara');
+  const sudah = wajib.filter(s => s.sudah).length;
+  const nd = surat.find(x => x.jenis === 'nota_dinas_pptk');
+  const pilihYT = (idx, v) => `<select id="${idx}" ${bisaCentang ? '' : 'disabled'}><option value="" ${v == null ? 'selected' : ''}>(belum diketahui)</option><option value="true" ${v === true ? 'selected' : ''}>Ya</option><option value="false" ${v === false ? 'selected' : ''}>Tidak</option></select>`;
+  const barisCentang = x => `<li><label class="centang"><input type="checkbox" data-spj="${x.syarat_id}" ${x.sudah ? 'checked' : ''} ${bisaCentang ? '' : 'disabled'}> <span>${esc(x.uraian)}${x.berlaku == null && x.keterangan ? ` <i class="kecil">(${esc(x.keterangan.charAt(0).toLowerCase() + x.keterangan.slice(1))})</i>` : ''}<br><span class="kecil dasar">Dasar: ${esc(x.dasar)}</span></span></label></li>`;
+  $('#spj').innerHTML = kotak(`Checklist kelengkapan pembayaran <span class="kecil">${sudah}/${wajib.length} lengkap</span>`, `
+    <p class="kecil">Berkas paling sedikit yang wajib untuk pengajuan pembayaran kepada Bendahara, menurut jenis belanja <b>${esc(NAMA_JENIS_BELANJA[k.jenis_belanja])}</b> dan nilai ${rp(k.nilai_hps || k.nilai_perkiraan)} (angka ${spj[0]?.butir ?? '-'} Lampiran I SE Sekda 84/SE/2019). Daftar ini dicetak sebagai lampiran Nota Dinas.</p>
+    <div class="grid"><label>Penyedia PKP dan dikenakan PPN?${pilihYT('pkp', k.penyedia_pkp)}</label><label>Pembayaran bertahap?${pilihYT('bertahap', k.bayar_bertahap)}</label></div>
+    <ul class="ceklis">${wajib.map(barisCentang).join('')}</ul>
+    ${arsip.length ? `<details class="lipat"><summary class="kecil">Arsip PPTK/PPK (${arsip.length} berkas, tidak dilampirkan ke Bendahara)</summary><ul class="ceklis">${arsip.map(barisCentang).join('')}</ul></details>` : ''}
+    ${nd ? `<a class="tombol kedua" href="#/s/${nd.id}?lampiran=1">Cetak checklist kelengkapan pembayaran</a>` : '<p class="kecil">Tombol cetak muncul setelah Nota Dinas terbit.</p>'}`, 'PPTK / PPK / Pengadministrasi');
   $('#spj').querySelectorAll('[data-spj]').forEach(c => c.onchange = async () => { await rpc('centang_spj', { p_paket: id, p_syarat: +c.dataset.spj, p_sudah: c.checked }); pesan('Checklist tersimpan.'); });
+  const aturBayar = async () => { const v = x => $(x).value === '' ? null : $(x).value === 'true'; await rpc('atur_syarat_bayar', { p_paket: id, p_pkp: v('#pkp'), p_bertahap: v('#bertahap') }); pesan('Tersimpan.'); ulang(); };
+  if ($('#pkp')) { $('#pkp').onchange = aturBayar; $('#bertahap').onchange = aturBayar; }
 }
 
 // ---------- cetak surat (format surat dinas Puskesmas Menteng) ----------
-const KOP = `<div class="kop"><b>PEMERINTAH PROVINSI DAERAH KHUSUS IBUKOTA JAKARTA<br>DINAS KESEHATAN<br>SUKU DINAS KESEHATAN KOTA ADMINISTRASI JAKARTA PUSAT<br><span class="kop-besar">PUSAT KESEHATAN MASYARAKAT MENTENG</span></b><br>
+const KOP = `<table class="kop"><tr><td class="kop-logo"><img src="logo-jaya-raya.png" alt="Logo Jaya Raya"></td><td class="kop-teks">
+  PEMERINTAH PROVINSI DAERAH KHUSUS IBUKOTA JAKARTA<br>DINAS KESEHATAN<br>SUKU DINAS KESEHATAN KOTA ADMINISTRASI JAKARTA PUSAT<br>
+  <b class="kop-besar">PUSAT KESEHATAN MASYARAKAT MENTENG</b><br>
   <span class="kop-kecil">Jalan Pegangsaan Barat Nomor 14, Kecamatan Menteng, Jakarta Pusat, DKI Jakarta<br>Telepon (021) 3103439, Faksimile (021) 3103439<br>
-  Email puskesmas.menteng@jakarta.go.id, pkm_kecmenteng@yahoo.co.id · Laman https://puskesmasmenteng.jakarta.go.id<br>Kode Pos : 10310</span></div>`;
+  Email puskesmas.menteng@jakarta.go.id &nbsp;|&nbsp; Laman https://puskesmasmenteng.jakarta.go.id</span></td><td class="kop-logo"></td></tr></table>`;
 async function cetakSurat(id) {
   const s = (await q(sb.from('surat').select('*').eq('id', id)))[0];
   if (!s) { $('#isi').innerHTML = judulHalaman('Surat') + '<p>Surat tidak ditemukan.</p>'; return; }
@@ -656,8 +667,10 @@ async function cetakSurat(id) {
   let badan = '';
   if (s.jenis === 'nota_dinas_pptk') {
     badan = `<p class="tengah"><b><u>NOTA DINAS</u></b></p>
-     <table class="tanpa-garis"><tr><td>Kepada</td><td>: Yth. ${plt(d.kapus)}Kepala Puskesmas Menteng selaku KPA</td></tr><tr><td>Dari</td><td>: PPTK Puskesmas Menteng</td></tr>
-     <tr><td>Tanggal</td><td>: ${tgl(s.tanggal)}</td></tr><tr><td>Nomor</td><td>: ${esc(s.nomor)}</td></tr><tr><td>Perihal</td><td>: ${esc(perihal)}</td></tr></table><hr>
+     <table class="tanpa-garis identitas"><tr><td>Kepada Yth.</td><td>: ${plt(d.kapus)}Kepala Puskesmas Kecamatan Menteng selaku Kuasa Pengguna Anggaran</td></tr>
+     <tr><td>Dari</td><td>: Pejabat Pelaksana Teknis Kegiatan (PPTK)</td></tr>
+     <tr><td>Tanggal</td><td>: ${tgl(s.tanggal)}</td></tr><tr><td>Nomor</td><td>: ${esc(s.nomor)}</td></tr><tr><td>Sifat</td><td>: Biasa</td></tr>
+     <tr><td>Lampiran</td><td>: 1 (satu) berkas</td></tr><tr><td>Hal</td><td>: ${esc(perihal)}</td></tr></table><hr>
      <p>Dengan hormat, berdasarkan Rencana Umum Pengadaan Puskesmas Menteng dan Formulir Permintaan Belanja Nomor ${esc(d.formulir?.nomor)} tanggal ${tgl(d.formulir?.tanggal)} dari ${esc(d.formulir?.unit)}, untuk pelaksanaan :</p>
      ${identitas}<p>Bersama ini kami ajukan kebutuhan barang/jasa sebagai berikut :</p>${tabel}
      ${d.catatan_keberatan_pptk ? `<p>Catatan PPTK: ${esc(d.catatan_keberatan_pptk)}</p>` : ''}
@@ -674,15 +687,28 @@ async function cetakSurat(id) {
      <p>Sebagai dasar pelaksanaan, terlampir Spesifikasi Teknis.</p>
      <p>Demikian kiranya menjadi maklum dan atas kerjasamanya yang baik diucapkan terima kasih.</p>${ttd('Pejabat Pembuat Komitmen', d.ppk)}`;
   }
-  const lampiranSpj = s.jenis === 'nota_dinas_pptk' && (d.spj || []).length ? `<div class="surat halaman-baru">${KOP}
-     <p class="tengah"><b>LAMPIRAN NOTA DINAS NOMOR ${esc(s.nomor)}<br>DAFTAR KELENGKAPAN DOKUMEN PERTANGGUNGJAWABAN (SPJ)</b></p>
-     <p>Paket: ${esc(d.paket?.nomor_paket)} ${esc(d.paket?.nama_paket)} · Jenis belanja: ${esc(NAMA_JENIS_BELANJA[d.paket?.jenis_belanja] || '-')} · Nilai: ${rp(total)}</p>
-     ${['bendahara', 'pptk'].map(ph => { const x = d.spj.filter(z => z.pihak === ph); return x.length ? `<p><b>${ph === 'bendahara' ? 'A. Untuk pengajuan pembayaran kepada Bendahara' : 'B. Tanggung jawab PPTK'}</b></p>
-       <table class="rincian"><tr><th style="width:30px">No</th><th>Dokumen</th><th style="width:60px">Ada</th></tr>${x.map((z, n) => `<tr><td class="tengah">${n + 1}</td><td>${esc(z.uraian)}${z.keterangan ? ` <i>(${esc(z.keterangan)})</i>` : ''}</td><td></td></tr>`).join('')}</table>` : ''; }).join('')}
-     <p class="kecil-cetak">Dasar: Lampiran I SE Sekretaris Daerah Provinsi DKI Jakarta Nomor 84/SE/2019 butir ${esc(d.spj[0]?.butir)}; SE Sekretaris Daerah Nomor 43/SE/2023.</p></div>` : '';
-  $('#isi').innerHTML = `<div class="jangan-cetak">${judulHalaman(esc(NAMA_SURAT[s.jenis] || 'Surat') + ' ' + esc(s.nomor || ''), [['', NAMA_SURAT[s.jenis] || 'Surat']])}<p><button onclick="print()" class="besar">Cetak / simpan PDF</button> <a class="tombol kedua" href="javascript:history.back()">Kembali</a></p></div>
-   <div class="surat">${KOP}${badan}
-   <div class="sistem">Disetujui di sistem pada ${waktu(d.disetujui_di_sistem?.pada)} oleh ${esc(d.disetujui_di_sistem?.oleh)}. Tanda tangan basah paling lambat ${tgl(s.batas_ttd_basah)}.</div></div>${lampiranSpj}`;
+  // Lampiran: checklist kelengkapan pembayaran, dibaca langsung dari paket (bukan salinan saat terbit)
+  let lampiran = '';
+  const hanyaLampiran = new URLSearchParams(location.hash.split('?')[1] || '').get('lampiran');
+  if (s.jenis === 'nota_dinas_pptk' && s.paket_id) {
+    const daftar = (await rpc('checklist_pembayaran', { p_paket: s.paket_id })).filter(x => x.pihak === 'bendahara' && x.berlaku !== false);
+    const kp = (await q(sb.from('paket').select('nomor_paket,nama_paket,jenis_belanja,nilai_hps,nilai_perkiraan').eq('id', s.paket_id)))[0] || {};
+    lampiran = `<div class="surat ${hanyaLampiran ? '' : 'halaman-baru'}">${KOP}
+     <p class="tengah"><b>LAMPIRAN NOTA DINAS NOMOR ${esc(s.nomor)} TANGGAL ${esc(tgl(s.tanggal).toUpperCase())}<br>DAFTAR KELENGKAPAN DOKUMEN PENGAJUAN PEMBAYARAN</b></p>
+     <table class="tanpa-garis identitas"><tr><td>Paket</td><td>: ${esc(kp.nomor_paket)} ${esc(kp.nama_paket)}</td></tr>
+     <tr><td>Jenis belanja</td><td>: ${esc(NAMA_JENIS_BELANJA[kp.jenis_belanja] || '-')}</td></tr><tr><td>Nilai</td><td>: ${rp(kp.nilai_hps || kp.nilai_perkiraan)}</td></tr></table>
+     <table class="rincian"><tr><th style="width:28px">No</th><th>Dokumen dan dasar</th><th style="width:44px">Ada</th><th style="width:44px">Tidak ada</th><th style="width:120px">Catatan</th></tr>
+     ${daftar.map((z, n) => `<tr><td class="tengah">${n + 1}</td><td>${esc(z.uraian)}${z.berlaku == null && z.keterangan ? ` <i>(${esc(z.keterangan.charAt(0).toLowerCase() + z.keterangan.slice(1))}; coret bila tidak berlaku)</i>` : ''}<br><span class="kecil-cetak">Dasar: ${esc(z.dasar)}</span></td><td></td><td></td><td></td></tr>`).join('')}</table>
+     <p class="kecil-cetak">Daftar ini memuat dokumen <b>paling sedikit</b> yang wajib dilampirkan pada pengajuan pembayaran kepada Bendahara Pengeluaran/Pengeluaran Pembantu sesuai Lampiran I SE Sekretaris Daerah Provinsi DKI Jakarta Nomor 84/SE/2019. Dokumen arsip PPTK/PPK (antara lain surat permohonan, surat permintaan, spesifikasi, dan berita acara penyelesaian pekerjaan) disimpan oleh PPTK/PPK dan tidak dilampirkan.</p>
+     <p><b>Serah terima dokumen</b></p>
+     <table class="rincian serah"><tr><th style="width:28px">No</th><th>Tahap</th><th>Nama</th><th style="width:110px">Tanggal</th><th style="width:110px">Tanda tangan</th></tr>
+     <tr><td class="tengah">1</td><td>Diserahkan oleh Pengadaan/PPTK</td><td></td><td></td><td></td></tr>
+     <tr><td class="tengah">2</td><td>Diterima Verifikator</td><td></td><td></td><td></td></tr>
+     <tr><td class="tengah">3</td><td>Diterima Bendahara</td><td></td><td></td><td></td></tr></table></div>`;
+  }
+  $('#isi').innerHTML = `<div class="jangan-cetak">${judulHalaman(esc(NAMA_SURAT[s.jenis] || 'Surat') + ' ' + esc(s.nomor || ''), [['', NAMA_SURAT[s.jenis] || 'Surat']])}<p><button onclick="print()" class="besar">Cetak / simpan PDF</button> ${lampiran ? (hanyaLampiran ? `<a class="tombol kedua" href="#/s/${s.id}">Lihat Nota Dinas lengkap</a>` : `<a class="tombol kedua" href="#/s/${s.id}?lampiran=1">Cetak lampiran saja</a>`) : ''} <a class="tombol kedua" href="javascript:history.back()">Kembali</a></p></div>
+   ${hanyaLampiran ? '' : `<div class="surat">${KOP}${badan}
+   <div class="sistem">Disetujui di sistem pada ${waktu(d.disetujui_di_sistem?.pada)} oleh ${esc(d.disetujui_di_sistem?.oleh)}. Tanda tangan basah paling lambat ${tgl(s.batas_ttd_basah)}.</div></div>`}${lampiran}`;
 }
 
 // ---------- tanda tangan basah ----------
