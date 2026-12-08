@@ -175,3 +175,6 @@ details.lipat[open] summary{margin-bottom:8px}
 }
 .surat table.serah td{height:1.1cm;vertical-align:middle}
 .dasar{color:var(--redup)}
+/* v7: usulan barang modal */
+.baris-barang .modal-wadah{grid-column:1/-1}
+@media (max-width:700px){.baris-barang .modal-wadah{grid-column:1/-1!important}}
