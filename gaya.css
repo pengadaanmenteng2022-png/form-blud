@@ -183,3 +183,8 @@ details.lipat[open] summary{margin-bottom:8px}
 .tambah-peran select,.tambah-peran input{max-width:240px}
 [hidden]{display:none!important}
 #tp select.un{min-width:150px}
+
+/* Unggah Excel (v9) */
+.excel-wadah{display:inline-block}
+.baris-barang.tanda-kuning{background:#fff8db;border-color:#e0b400}
+.baris-barang .catatan-kuning{grid-column:1/-1;font-size:.9em;color:#7a5b00}

@@ -213,6 +213,40 @@ async function beranda() {
 
 // ---------- formulir baru / ubah draf ----------
 async function formulirBaru() { return editorFormulir(null); }
+
+// ===== Excel (SheetJS dimuat hanya saat dibutuhkan) =====
+const KOLOM_EXCEL = [['nama', 'Nama barang/jasa'], ['spesifikasi', 'Spesifikasi'], ['jumlah', 'Jumlah'], ['satuan', 'Satuan'],
+  ['harga', 'Harga satuan (Rp, sudah termasuk pajak)'], ['keterangan', 'Keterangan'], ['modal', 'Usulan modal (Ya/Tidak)']];
+function muatSheetJS() {
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((ok, gagal) => {
+    const s = document.createElement('script'); s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    s.onload = ok; s.onerror = () => gagal(new Error('Pembaca Excel gagal dimuat. Periksa koneksi internet lalu coba lagi.'));
+    document.head.appendChild(s);
+  });
+}
+function angkaExcel(v) {
+  if (typeof v === 'number') return v;
+  let t = String(v ?? '').replace(/rp/ig, '').replace(/\s/g, '');
+  if (!t) return null;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t) || /,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+  else t = t.replace(/,/g, '');
+  const n = Number(t); return isFinite(n) ? n : null;
+}
+function bacaBarisExcel(aoa) {
+  const norm = x => String(x ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  const kunci = { nama: ['nama'], spesifikasi: ['spesifikasi', 'spek'], jumlah: ['jumlah', 'volume', 'vol'], satuan: ['satuan'], harga: ['harga'], keterangan: ['keterangan', 'ket'], modal: ['modal'] };
+  const iJudul = aoa.findIndex(r => r.some(c => norm(c).startsWith('nama')));
+  if (iJudul < 0) throw new Error('Kolom "Nama barang/jasa" tidak ditemukan. Gunakan berkas dari tombol "Unduh format Excel".');
+  const kol = {};
+  aoa[iJudul].forEach((c, i) => { const n = norm(c); for (const [k, daftar] of Object.entries(kunci)) if (kol[k] == null && daftar.some(d => n.startsWith(d) || (k === 'modal' && n.includes('modal')))) { kol[k] = i; break; } });
+  const ambil = (r, k) => kol[k] == null ? '' : r[kol[k]];
+  return aoa.slice(iJudul + 1).map(r => ({
+    nama: String(ambil(r, 'nama') ?? '').trim(), spesifikasi: String(ambil(r, 'spesifikasi') ?? '').trim() || null,
+    jumlah: angkaExcel(ambil(r, 'jumlah')), satuan: String(ambil(r, 'satuan') ?? '').trim(), harga: angkaExcel(ambil(r, 'harga')),
+    keterangan: String(ambil(r, 'keterangan') ?? '').trim() || null, modal: /^(ya|y|1|true|v|✓)$/i.test(String(ambil(r, 'modal') ?? '').trim())
+  })).filter(b => b.nama);
+}
 async function editorFormulir(f, pulih) {
   const [unit, item0] = await Promise.all([
     q(sb.from('unit').select('id,nama,klaster,keterangan,jenis').eq('aktif', true).order('nama')),
@@ -247,6 +281,8 @@ async function editorFormulir(f, pulih) {
    <p class="kecil">Ketik minimal 2 huruf untuk mencari di daftar barang gudang. Bila dipilih dari daftar, satuan, harga gudang, stok, dan gudang tujuan terisi otomatis (harga tetap boleh diubah). Bila tidak ada, ketik nama barang baru dan pilih gudang tujuan sendiri. Harga yang diisi adalah harga <b>sudah termasuk pajak</b>. Untuk barang modal/aset (mis. AC, meja, alat kesehatan), centang "Usulan barang modal/aset"; keputusan akhir ada di Pengurus Barang.</p>
    <div id="daftar-item"></div>
    <button class="kedua" id="tambah">+ Tambah barang</button>
+   <span class="excel-wadah"><button class="kedua" id="unduh-format">Unduh format Excel</button> <label class="tombol kedua" for="unggah-excel">Unggah Excel</label><input type="file" id="unggah-excel" accept=".xlsx,.xls,.csv" hidden></span>
+   <div class="kecil">Banyak barang? Unduh format Excel, isi, lalu unggah. Barang langsung masuk ke daftar di atas dan tetap bisa diperiksa/diubah sebelum disimpan. Baris berwarna kuning perlu dicek.</div>
    <p class="total">Total perkiraan: <span id="total"></span></p></section>
    <div class="aksi-bawah"><button id="ajukan-langsung" class="besar">Simpan & ajukan</button> <button id="simpan" class="kedua">Simpan draf</button> ${f ? `<a class="tombol kedua" href="#/f/${f.id}">Batal ubah</a>` : ''}
    <div class="kecil">"Simpan draf" belum mengirim formulir ke alur paraf. Isian juga tersimpan sementara di perangkat ini setiap kali Anda mengetik.</div></div>`;
@@ -331,6 +367,66 @@ async function editorFormulir(f, pulih) {
   $('#isi').oninput = tandai; $('#isi').onchange = tandai;
   if (pulih) kotor = true;
   $('#tambah').onclick = () => tambahBaris();
+  // Unggah Excel (masukan Bu Dewi, 10 Des): dibaca di peramban, tidak disimpan di server
+  $('#unduh-format').onclick = async () => {
+    try { await muatSheetJS(); } catch (e) { return pesan(e.message, true); }
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([KOLOM_EXCEL.map(k => k[1])]);
+    ws['!cols'] = [{ wch: 40 }, { wch: 40 }, { wch: 10 }, { wch: 12 }, { wch: 28 }, { wch: 30 }, { wch: 22 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Barang');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Petunjuk pengisian'], [''],
+      ['1. Isi satu barang per baris di sheet "Barang", mulai baris ke-2. Jangan ubah judul kolom.'],
+      ['2. Nama barang: tulis persis seperti di daftar gudang bila tahu, agar satuan, harga, dan stok terisi otomatis.'],
+      ['3. Jumlah dan Harga satuan diisi angka saja (tanpa "Rp" dan titik). Harga sudah termasuk pajak.'],
+      ['4. Usulan modal: isi "Ya" untuk barang modal/aset (mis. AC, meja, alat kesehatan); selain itu kosongkan atau "Tidak".'],
+      ['5. Satu formulir untuk satu gudang. Barang dari gudang lain buat di formulir terpisah.'],
+      ['6. Simpan, lalu unggah lewat tombol "Unggah Excel" di formulir. Periksa baris berwarna kuning sebelum menyimpan.']]), 'Petunjuk');
+    XLSX.writeFile(wb, 'format-formulir-barang.xlsx');
+  };
+  $('#unggah-excel').onchange = async e => {
+    const berkas = e.target.files[0]; e.target.value = ''; if (!berkas) return;
+    try { await muatSheetJS(); } catch (er) { return pesan(er.message, true); }
+    let baris;
+    try {
+      const wb = XLSX.read(await berkas.arrayBuffer());
+      const ws = wb.Sheets['Barang'] || wb.Sheets[wb.SheetNames[0]];
+      baris = bacaBarisExcel(XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }));
+    } catch (er) { return pesan(er.message || 'Berkas tidak bisa dibaca. Pastikan berkas Excel dari tombol "Unduh format Excel".', true); }
+    if (!baris.length) return pesan('Tidak ada baris barang yang terisi di berkas ini.', true);
+    if (baris.length > 200) return pesan('Paling banyak 200 barang per unggahan. Pecah menjadi beberapa formulir.', true);
+    // cocokkan nama dengan daftar gudang (tidak membedakan huruf besar/kecil)
+    const nama = [...new Set(baris.map(b => b.nama))];
+    const cocok = {};
+    for (let i = 0; i < nama.length; i += 40) {
+      const pot = nama.slice(i, i + 40).map(n => n.replace(/["\\]/g, c => '\\' + c));
+      const data = await q(sb.from('master_barang').select('id,nama,satuan,harga_satuan,stok,gudang').eq('aktif', true).or(pot.map(n => `nama.ilike."${n}"`).join(',')));
+      data.forEach(b => { const k = b.nama.trim().toLowerCase(); (cocok[k] = cocok[k] || []).push(b); });
+    }
+    // buang baris kosong di formulir
+    wadah.querySelectorAll('.baris-barang').forEach(d => { if (!d.querySelector('.nama').value.trim()) d.remove(); });
+    let g = $('#gudang').value || [...wadah.querySelectorAll('.baris-barang')].map(d => d.dataset.gudang).find(Boolean) || '';
+    let kuning = 0;
+    for (const b of baris) {
+      const hasil = cocok[b.nama.toLowerCase()] || [];
+      let catatan = '', m = null;
+      if (hasil.length === 1 || (hasil.length > 1 && new Set(hasil.map(x => x.id)).size === 1)) m = hasil[0];
+      else if (hasil.length > 1) { m = hasil.find(x => x.gudang === g) || null; if (!m) catatan = 'Nama ini ada lebih dari satu di daftar gudang. Ketik ulang nama lalu pilih dari daftar.'; }
+      else catatan = 'Tidak ditemukan di daftar gudang (dicatat sebagai barang baru). Periksa ejaan, atau biarkan bila memang barang baru.';
+      if (m && g && m.gudang && m.gudang !== g) { catatan = `Barang ini ada di gudang ${NAMA_GUDANG[m.gudang]}, sedangkan formulir ini untuk gudang ${NAMA_GUDANG[g]}. Hapus dan buat formulir terpisah.`; m = null; }
+      if (m && m.gudang && !g) { g = m.gudang; aturGudang(g); }
+      tambahBaris({ nama: m ? m.nama : b.nama, spesifikasi: b.spesifikasi, jumlah_diminta: b.jumlah, satuan: b.satuan || (m && m.satuan) || '',
+        harga_satuan: b.harga != null ? b.harga : (m && m.harga_satuan != null ? m.harga_satuan : ''), stok_gudang: m && m.stok != null ? m.stok : '',
+        keterangan: b.keterangan, usulan_modal: b.modal, barang_id: m ? m.id : '', gudang_barang: m ? m.gudang || '' : '' });
+      const d = wadah.lastElementChild;
+      if (m && b.harga == null && m.harga_satuan != null) d.querySelector('.sumber-harga').textContent = 'dari harga gudang';
+      const kurang = [!(b.jumlah > 0) && 'jumlah', !(b.satuan || (m && m.satuan)) && 'satuan', !(b.harga > 0 || (m && m.harga_satuan > 0)) && 'harga'].filter(Boolean);
+      if (kurang.length) catatan = (catatan ? catatan + ' ' : '') + 'Lengkapi: ' + kurang.join(', ') + '.';
+      if (catatan) { kuning++; d.classList.add('tanda-kuning'); d.insertAdjacentHTML('beforeend', `<div class="catatan-kuning">${esc(catatan)}</div>`);
+        d.querySelector('.nama').addEventListener('input', () => { d.classList.remove('tanda-kuning'); d.querySelector('.catatan-kuning')?.remove(); }, { once: true }); }
+    }
+    hitung(); tandai();
+    pesan(`${baris.length} barang dari Excel ditambahkan.` + (kuning ? ` ${kuning} baris berwarna kuning perlu dicek.` : ' Semua cocok dengan daftar gudang.'));
+  };
   const simpan = async (lanjutAjukan) => {
     const { kepala, baris: semuaBaris } = kumpulkan();
     const baris = semuaBaris.filter(b => b.nama).map(({ gudang_barang, ...b }) => b);
