@@ -178,3 +178,8 @@ details.lipat[open] summary{margin-bottom:8px}
 /* v7: usulan barang modal */
 .baris-barang .modal-wadah{grid-column:1/-1}
 @media (max-width:700px){.baris-barang .modal-wadah{grid-column:1/-1!important}}
+/* v8: halaman Pegawai & peran */
+.tambah-peran{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+.tambah-peran select,.tambah-peran input{max-width:240px}
+[hidden]{display:none!important}
+#tp select.un{min-width:150px}

@@ -807,34 +807,68 @@ async function halamanTtd() {
   });
 }
 
-// ---------- admin: pegawai & peran ----------
+// ---------- admin: pegawai & peran (v8: pegawai baru, pilihan dari daftar, jejak perubahan) ----------
 const DAFTAR_PERAN = Object.keys(NAMA_PERAN);
 async function halamanAdmin() {
   if (!punya('admin')) { $('#isi').innerHTML = judulHalaman('Pegawai & peran', [['', 'Pegawai & peran']]) + '<p>Hanya admin.</p>'; return; }
   const [pegawai, unit, peran] = await Promise.all([
-    q(sb.from('pegawai').select('*').order('nama')), q(sb.from('unit').select('id,nama').order('nama')), q(sb.from('peran_pegawai').select('*').order('peran'))]);
+    q(sb.from('pegawai').select('*').order('nama')), q(sb.from('unit').select('id,nama,klaster,keterangan').eq('aktif', true).order('nama')), q(sb.from('peran_pegawai').select('*').order('peran'))]);
   const hariIni = new Date().toISOString().slice(0, 10);
   const aktif = peran.filter(r => !r.selesai || r.selesai >= hariIni);
+  const namaPeg = id => pegawai.find(p => p.id === id)?.nama || '';
   const opsiUnit = v => `<option value="">-</option>` + unit.map(u => `<option value="${u.id}" ${u.id === v ? 'selected' : ''}>${esc(u.nama)}</option>`).join('');
-  $('#isi').innerHTML = `${judulHalaman('Pegawai & peran', [['', 'Pegawai & peran']])}<input id="saring" placeholder="Cari nama…">
+  const grupUnit = [1, 2, 3, 4, 5].map(k => [NAMA_KLASTER[k], unit.filter(u => u.klaster === k)]).concat([['Pustu', unit.filter(u => u.klaster == null)]]).filter(([, d]) => d.length);
+  const opsiLingkupUnit = `<option value="">(pilih)</option>` + [1, 2, 3, 4, 5].filter(k => unit.some(u => u.klaster === k)).map(k => `<option value="k${k}">Semua unit ${esc(NAMA_KLASTER[k])}</option>`).join('')
+    + grupUnit.map(([g, d]) => `<optgroup label="${esc(g)}">${d.map(u => `<option value="${u.id}">${esc(u.nama)}</option>`).join('')}</optgroup>`).join('');
+  const chip = r => {
+    const lingkup = r.lingkup_gudang ? ': ' + (NAMA_GUDANG[r.lingkup_gudang] || r.lingkup_gudang) : r.lingkup_unit_id ? ': ' + (unit.find(u => u.id === r.lingkup_unit_id)?.nama || '') : '';
+    const jejak = `Mulai ${tgl(r.mulai)}${r.dibuat_oleh ? ', ditambahkan oleh ' + namaPeg(r.dibuat_oleh) : ''}${r.keterangan ? ' · ' + r.keterangan : ''}`;
+    return `<span class="label" title="${esc(jejak)}">${esc(NAMA_PERAN[r.peran] || r.peran)}${esc(lingkup)} <a href="#" data-hapus="${r.id}" title="akhiri peran">×</a></span>`;
+  };
+  $('#isi').innerHTML = `${judulHalaman('Pegawai & peran', [['', 'Pegawai & peran']])}${ambilNotis()}
+   <details class="kartu lipat" id="kotak-baru"><summary><b>+ Pegawai baru</b> <span class="kecil">(untuk orang yang belum ada di daftar, mis. tenaga kontrak)</span></summary>
+     <div class="grid"><label>Nama lengkap dan gelar <span class="wajib">*</span><input id="b-nama"></label><label>NIP/NRK (boleh kosong)<input id="b-nip"></label>
+     <label>Gmail <span class="wajib">*</span><input id="b-email" type="email" placeholder="nama@gmail.com"></label><label>Unit<select id="b-unit">${opsiUnit('')}</select></label>
+     <label>Jabatan<input id="b-jab"></label></div>
+     <button id="b-simpan">Tambah pegawai</button> <span class="kecil">Setelah ditambahkan, beri peran pada baris namanya di tabel bawah (minimal Pemohon agar bisa mengajukan formulir).</span></details>
+   <input id="saring" placeholder="Cari nama atau Gmail…">
+   <p class="kecil">Arahkan kursor ke label peran untuk melihat siapa yang menambahkannya dan kapan. Peran yang diakhiri tetap tersimpan sebagai riwayat.</p>
    <div class="tabel-gulir"><table id="tp"><tr><th>Nama</th><th>NIP/NRK</th><th>Gmail</th><th>Unit</th><th>Jabatan</th><th>Peran</th><th></th></tr>
-   ${pegawai.map(p => `<tr data-p="${p.id}" data-nama="${esc(p.nama.toLowerCase())}"><td>${esc(p.nama)}</td><td>${esc(p.nip)}</td>
+   ${pegawai.map(p => `<tr data-p="${p.id}" data-cari="${esc((p.nama + ' ' + (p.email || '')).toLowerCase())}"><td>${esc(p.nama)}</td><td>${esc(p.nip)}</td>
      <td><input class="em" value="${esc(p.email)}" style="min-width:180px"></td><td><select class="un">${opsiUnit(p.unit_id)}</select></td><td><input class="jb" value="${esc(p.jabatan)}"></td>
-     <td>${aktif.filter(r => r.pegawai_id === p.id).map(r => `<span class="label">${esc(NAMA_PERAN[r.peran] || r.peran)}${r.lingkup_gudang ? ':' + esc(r.lingkup_gudang) : ''}${r.lingkup_unit_id ? ':' + esc(unit.find(u => u.id === r.lingkup_unit_id)?.nama) : ''} <a href="#" data-hapus="${r.id}" title="akhiri peran">×</a></span>`).join(' ')}
-       <br><select class="pr"><option value="">+ peran</option>${DAFTAR_PERAN.map(r => `<option value="${r}">${esc(NAMA_PERAN[r])}</option>`).join('')}</select></td>
+     <td>${aktif.filter(r => r.pegawai_id === p.id).map(chip).join(' ')}
+       <div class="tambah-peran"><select class="pr"><option value="">+ peran</option>${DAFTAR_PERAN.map(r => `<option value="${r}">${esc(NAMA_PERAN[r])}</option>`).join('')}</select>
+       <select class="pr-gudang" hidden><option value="">(pilih gudang)</option>${Object.entries(NAMA_GUDANG).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>
+       <select class="pr-unit" hidden>${opsiLingkupUnit}</select>
+       <input class="pr-ket" placeholder="keterangan, mis. Plt. selama cuti" hidden>
+       <button class="pr-ok kecil-tombol" hidden>Tambah</button></div></td>
      <td><button class="simpan">Simpan</button></td></tr>`).join('')}</table></div>`;
-  $('#saring').oninput = e => { const k = e.target.value.toLowerCase(); $('#tp').querySelectorAll('tr[data-p]').forEach(tr => tr.hidden = !tr.dataset.nama.includes(k)); };
+  $('#saring').oninput = e => { const k = e.target.value.toLowerCase(); $('#tp').querySelectorAll('tr[data-p]').forEach(tr => tr.hidden = !tr.dataset.cari.includes(k)); };
+  $('#b-simpan').onclick = async () => {
+    const nama = $('#b-nama').value.trim(), email = $('#b-email').value.trim().toLowerCase();
+    if (!nama || !email) return pesan('Nama dan Gmail wajib diisi.', true);
+    if (pegawai.some(p => (p.email || '').toLowerCase() === email)) return pesan('Gmail ini sudah dipakai pegawai lain.', true);
+    await q(sb.from('pegawai').insert({ nama, nip: $('#b-nip').value.trim() || null, email, unit_id: $('#b-unit').value || null, jabatan: $('#b-jab').value.trim() || null, aktif: true }));
+    setNotis(`Pegawai <b>${esc(nama)}</b> ditambahkan. Sekarang beri perannya di tabel.`); halamanAdmin();
+  };
   $('#tp').querySelectorAll('tr[data-p]').forEach(tr => {
     tr.querySelector('.simpan').onclick = async () => {
       await q(sb.from('pegawai').update({ email: tr.querySelector('.em').value.trim().toLowerCase() || null, unit_id: tr.querySelector('.un').value || null, jabatan: tr.querySelector('.jb').value.trim() || null }).eq('id', tr.dataset.p));
       pesan('Tersimpan.');
     };
-    tr.querySelector('.pr').onchange = async e => {
-      const r = e.target.value; if (!r) return; const data = { pegawai_id: tr.dataset.p, peran: r };
-      if (r === 'pj_gudang') { const g = prompt('Gudang (farmasi/alkes/lab/non_alkes):'); if (!g) return; data.lingkup_gudang = g.trim(); }
-      if (r === 'atasan_unit') { const u = prompt('Nama unit yang dibawahi (persis seperti daftar unit):'); const un = unit.find(x => x.nama.toLowerCase() === (u || '').trim().toLowerCase()); if (!un) return pesan('Unit tidak ditemukan.', true); data.lingkup_unit_id = un.id; }
-      const ket = prompt('Keterangan (mis. "Plt. selama cuti"), boleh kosong:'); if (ket) data.keterangan = ket;
-      await q(sb.from('peran_pegawai').insert(data)); pesan('Peran ditambahkan.'); halamanAdmin();
+    const pr = tr.querySelector('.pr'), gd = tr.querySelector('.pr-gudang'), un = tr.querySelector('.pr-unit'), ket = tr.querySelector('.pr-ket'), ok = tr.querySelector('.pr-ok');
+    pr.onchange = () => { const r = pr.value; gd.hidden = r !== 'pj_gudang'; un.hidden = r !== 'atasan_unit'; ket.hidden = ok.hidden = !r; };
+    ok.onclick = async () => {
+      const r = pr.value; if (!r) return;
+      const dasar = { pegawai_id: tr.dataset.p, peran: r, keterangan: ket.value.trim() || null };
+      let data = [dasar];
+      if (r === 'pj_gudang') { if (!gd.value) return pesan('Pilih gudangnya.', true); dasar.lingkup_gudang = gd.value; }
+      if (r === 'atasan_unit') {
+        if (!un.value) return pesan('Pilih klaster atau unitnya.', true);
+        const ids = un.value.startsWith('k') ? unit.filter(u => u.klaster === +un.value.slice(1)).map(u => u.id) : [un.value];
+        data = ids.map(id => ({ ...dasar, lingkup_unit_id: id }));
+      }
+      await q(sb.from('peran_pegawai').insert(data)); setNotis(`Peran ${esc(NAMA_PERAN[r])} ditambahkan${data.length > 1 ? ` untuk ${data.length} unit` : ''}.`); halamanAdmin();
     };
   });
   $('#tp').querySelectorAll('[data-hapus]').forEach(a => a.onclick = async e => {
