@@ -1,4 +1,4 @@
-/* Formulir Permintaan Belanja BLUD - halaman web (versi 13, 28 Des 2026: pesanan sampai BAPP di pesanan.js).
+/* Formulir Permintaan Belanja BLUD - halaman web (versi 14, 28 Des 2026: gudang Dapur; pesanan sampai BAPP di pesanan.js).
    Semua aturan (siapa boleh apa, urutan paraf, penomoran) dijaga di basis data.
    Berkas ini hanya menampilkan data dan memanggil "tombol alur" (fungsi rpc). */
 'use strict';
@@ -66,7 +66,7 @@ const NAMA_SURAT = { nota_dinas_pptk: 'Nota Dinas PPTK', surat_kpa_ppk: 'Surat K
 const HURUF_BA = { bahp: 'a', bast: 'b', bast_kpa: 'c', bast_pengurus_barang: 'd', bapp: 'e' };
 const STATUS_BOLEH_NOMOR = ['pemilihan', 'kontrak', 'diterima', 'selesai'];
 const bisaAmbilNomor = () => ['pengadministrasi', 'pp', 'ppk', 'admin'].some(punya);
-const NAMA_GUDANG = { farmasi: 'Farmasi (obat)', alkes: 'Alkes & BMHP', lab: 'Laboratorium', non_alkes: 'Non-alkes (ATK, cetakan, ART)' };
+const NAMA_GUDANG = { farmasi: 'Farmasi (obat)', alkes: 'Alkes & BMHP', lab: 'Laboratorium', non_alkes: 'Non-alkes (ATK, cetakan, ART)', dapur: 'Dapur (bahan makanan)' };
 const NAMA_KLASTER = { 1: 'Klaster 1 · Manajemen', 2: 'Klaster 2 · Ibu dan Anak', 3: 'Klaster 3 · Usia Dewasa dan Lansia',
   4: 'Klaster 4 · Penanggulangan Penyakit Menular', 5: 'Klaster 5 · Lintas Klaster' };
 const NAMA_METODE = { e_purchasing: 'E-Purchasing', pengadaan_langsung: 'Pengadaan Langsung', penunjukan_langsung: 'Penunjukan Langsung', tender: 'Tender', seleksi: 'Seleksi' };
@@ -327,7 +327,7 @@ async function editorFormulir(f, pulih) {
    ${f && f.catatan_pengembalian ? `<div class="kartu peringatan"><b>Catatan pengembalian:</b> ${esc(f.catatan_pengembalian)}</div>` : ''}
    <section class="kartu"><div class="kartu-judul"><h3>1. Data permintaan</h3></div><div class="grid">
     <label class="penuh">Unit/ruangan <span class="wajib">*</span><select id="unit">${opsiUnit}</select><span class="kecil" id="info-klaster"></span></label>
-    <label>Gudang tujuan <span class="wajib">*</span><select id="gudang"><option value="">(terisi otomatis dari barang)</option>${pilih(Object.entries(NAMA_GUDANG), nilai.gudang)}</select><span class="kecil">Terisi sendiri saat barang dipilih dari daftar gudang.</span></label>
+    <label>Gudang tujuan <span class="wajib">*</span><select id="gudang"><option value="">(terisi otomatis dari barang)</option>${pilih(Object.entries(NAMA_GUDANG), nilai.gudang)}</select><span class="kecil">Terisi sendiri saat barang dipilih dari daftar gudang. Untuk permintaan dapur, pilih Dapur sendiri karena daftar barangnya belum ada.</span></label>
     <label>Kategori<select id="kategori">${pilih([['medis', 'Medis'], ['non_medis', 'Non-medis'], ['gedung', 'Gedung']], nilai.jenis_kategori)}</select></label>
     <label>Jenis<select id="rutin">${pilih([['rutin', 'Rutin'], ['non_rutin', 'Non-rutin']], nilai.jenis_rutin)}</select></label>
     <label>Tahun anggaran<input id="tahun" type="number" value="${esc(nilai.tahun)}"></label>
@@ -352,14 +352,14 @@ async function editorFormulir(f, pulih) {
     $('#info-klaster').textContent = u ? 'Klaster otomatis: ' + NAMA_KLASTER_PENDEK(u.klaster) : '';
   };
   $('#unit').onchange = infoKlaster; infoKlaster();
-  const KATEGORI_GUDANG = { farmasi: 'medis', alkes: 'medis', lab: 'medis', non_alkes: 'non_medis' };
+  const KATEGORI_GUDANG = { farmasi: 'medis', alkes: 'medis', lab: 'medis', non_alkes: 'non_medis', dapur: 'non_medis' };
   const aturGudang = g => { $('#gudang').value = g; if (KATEGORI_GUDANG[g]) $('#kategori').value = KATEGORI_GUDANG[g]; };
   $('#gudang').onchange = () => aturGudang($('#gudang').value);
   const wadah = $('#daftar-item');
   let kotor = false;
   const tandai = () => {
     kotor = true;
-    clearTimeout(tandai.t); tandai.t = setTimeout(() => simpanLokal(kunciLokal, JSON.stringify({ pada: new Date().toISOString(), ...kumpulkan() })), 400);
+    clearTimeout(tandai.t); tandai.t = setTimeout(() => { if ($('#unit')) simpanLokal(kunciLokal, JSON.stringify({ pada: new Date().toISOString(), ...kumpulkan() })); }, 400);
   };
   window.onbeforeunload = e => { if (kotor) { e.preventDefault(); e.returnValue = ''; } };
   const tambahBaris = (it = {}) => {
