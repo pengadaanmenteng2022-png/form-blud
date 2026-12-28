@@ -205,3 +205,16 @@ p.peringatan{background:var(--merah-muda);border:1px solid #f3b8b2;color:#7a1c16
    Warna dipaksa per elemen, bukan filter pada seluruh surat, supaya teks PDF tetap tajam dan dapat dicari. */
 .surat *{color:#000!important;background-color:transparent!important;border-color:#000!important}
 .surat img{filter:grayscale(1)}
+
+/* Pesanan sampai BAPP (v13) */
+.surat ol{margin:4px 0;padding-left:22px}
+.surat .dua-ttd{margin-top:18px;page-break-inside:avoid}
+.surat .dua-ttd td{width:50%;text-align:center}
+.surat .ttd{page-break-inside:avoid}
+.surat .tengah-ttd{margin-left:auto;margin-right:auto}
+.surat tr{page-break-inside:avoid}
+@media (max-width:700px){.tabel-kartu td input:not([type=checkbox]){max-width:55%}.baris-tombol select{width:100%}}
+.surat.padat p{margin:7px 0}
+.surat.padat .ttd,.surat.padat .dua-ttd{margin-top:10px}
+.surat.padat .sistem{margin-top:8px}
+@media print{.surat.padat{font-size:10.5pt;line-height:1.28}}
