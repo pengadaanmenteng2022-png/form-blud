@@ -1,4 +1,4 @@
-/* Formulir Permintaan Belanja BLUD - halaman web (versi 2, 3 Des 2026).
+/* Formulir Permintaan Belanja BLUD - halaman web (versi 11, 26 Des 2026: Ambil nomor dokumen & buku nomor).
    Semua aturan (siapa boleh apa, urutan paraf, penomoran) dijaga di basis data.
    Berkas ini hanya menampilkan data dan memanggil "tombol alur" (fungsi rpc). */
 'use strict';
@@ -56,7 +56,13 @@ const NAMA_TINDAKAN = { ajukan: 'Diajukan', paraf: 'Diparaf', dilewati: 'Dilewat
   tahan: 'Ditahan (menunggu anggaran)', lanjutkan: 'Dilanjutkan Perencana',
   minta_bantuan_pp: 'PPK minta bantuan PP', usulan_pp: 'Usulan PP dikirim ke PPK', pakai_usulan_pp: 'PPK memakai usulan PP' };
 const NAMA_SURAT = { nota_dinas_pptk: 'Nota Dinas PPTK', surat_kpa_ppk: 'Surat KPA kepada PPK',
-  surat_ppk_pp: 'Surat PPK kepada PP', surat_pesanan: 'Surat Pesanan', bahp: 'BAHP', bast: 'BAST', bapp: 'BAPP', lainnya: 'Lainnya' };
+  surat_ppk_pp: 'Surat PPK kepada PP', surat_pesanan: 'Surat Pesanan', spk: 'SPK', surat_perjanjian: 'Surat Perjanjian',
+  ba_hasil_pl: 'BA Hasil Pengadaan Langsung', bahp: 'BAHP', bast: 'BAST penyedia ke PPK', bast_kpa: 'BAST PPK ke KPA',
+  bast_pengurus_barang: 'BAST KPA ke Pengurus Barang', bapp: 'BAPP', lainnya: 'Lainnya' };
+// Huruf akhiran berita acara dalam satu transaksi (sama dengan generator BAST; aturannya di basis data)
+const HURUF_BA = { bahp: 'a', bast: 'b', bast_kpa: 'c', bast_pengurus_barang: 'd', bapp: 'e' };
+const STATUS_BOLEH_NOMOR = ['pemilihan', 'kontrak', 'diterima', 'selesai'];
+const bisaAmbilNomor = () => ['pengadministrasi', 'pp', 'ppk', 'admin'].some(punya);
 const NAMA_GUDANG = { farmasi: 'Farmasi (obat)', alkes: 'Alkes & BMHP', lab: 'Laboratorium', non_alkes: 'Non-alkes (ATK, cetakan, ART)' };
 const NAMA_KLASTER = { 1: 'Klaster 1 · Manajemen', 2: 'Klaster 2 · Ibu dan Anak', 3: 'Klaster 3 · Usia Dewasa dan Lansia',
   4: 'Klaster 4 · Penanggulangan Penyakit Menular', 5: 'Klaster 5 · Lintas Klaster' };
@@ -108,6 +114,7 @@ async function mulai() {
   const id = await rpc('hubungkan_akun');
   if (!id) return halamanBelumTerdaftar();
   S.saya = (await q(sb.from('pegawai').select('*, unit(nama)').eq('id', id)))[0];
+  if (S.saya.privasi_versi !== VERSI_PRIVASI) return halamanPersetujuan();
   S.peran = await q(sb.from('peran_pegawai').select('*').eq('pegawai_id', id));
   const hariIni = new Date().toISOString().slice(0, 10);
   S.semuaPeran = S.peran.filter(p => p.mulai <= hariIni && (!p.selesai || p.selesai >= hariIni));
@@ -143,6 +150,46 @@ function halamanMasuk() {
     pesan('Tautan masuk sudah dikirim. Buka email Anda.');
   };
 }
+// Persetujuan privasi saat pertama masuk (UU 27/2022 Pasal 20 ayat 2 huruf e, Pasal 21, Pasal 56 ayat 4).
+// Naikkan VERSI_PRIVASI bila isi privasi.html berubah supaya persetujuan diminta lagi.
+const VERSI_PRIVASI = '2026-12-20';
+function halamanPersetujuan() {
+  $('#menu').innerHTML = '<button id="keluar">Keluar</button>'; $('#keluar').onclick = () => sb.auth.signOut();
+  $('#isi').innerHTML = `<div class="kartu persetujuan">
+    <h1>Persetujuan pemrosesan data pribadi</h1>
+    <p>Sebelum memakai sistem, mohon baca ringkasan berikut.</p>
+    <ul>
+      <li>Sistem memproses <b>nama, NIP/NRK, Gmail, unit, jabatan, dan peran</b> Anda, serta jejak paraf, persetujuan, dan catatan yang Anda buat.</li>
+      <li>Tujuannya pelaksanaan tugas pengadaan barang/jasa BLUD Puskesmas Kecamatan Menteng (UU PDP Pasal 20 ayat 2 huruf e).</li>
+      <li>Data disimpan di server Supabase wilayah <b>Singapura</b>, di luar wilayah hukum Indonesia. Untuk itu Puskesmas meminta persetujuan Anda (UU PDP Pasal 56 ayat 4).</li>
+      <li>Data hanya dilihat pegawai sesuai perannya, disimpan sebagai arsip pengadaan sesuai jadwal retensi arsip, dan tidak dipakai untuk tujuan lain.</li>
+      <li>Jangan menulis nama atau data pasien di kolom isian mana pun.</li>
+    </ul>
+    <p>Rincian lengkap dan hak Anda: <a href="privasi.html" target="_blank" rel="noopener">Pemberitahuan Privasi</a>.</p>
+    <div class="tombol-baris"><button id="setuju" class="besar">Saya setuju</button><button id="tolak" class="kedua">Tidak setuju</button></div>
+    <p class="kecil">Akun: ${esc(S.email)}</p></div>`;
+  $('#setuju').onclick = async () => {
+    $('#setuju').disabled = true;
+    try { await rpc('setujui_privasi', { p_versi: VERSI_PRIVASI }); location.reload(); }
+    catch (e) { $('#setuju').disabled = false; }
+  };
+  $('#tolak').onclick = () => {
+    $('#isi').innerHTML = `<div class="kartu"><h1>Anda belum menyetujui</h1>
+      <p>Tanpa persetujuan, sistem tidak dapat dipakai. Bila ada pertanyaan atau keberatan, hubungi pengelola pengadaan. Anda bisa kembali dan menyetujui kapan saja dengan memuat ulang halaman.</p>
+      <button id="keluar2" class="kedua">Keluar</button></div>`;
+    $('#keluar2').onclick = () => sb.auth.signOut();
+  };
+}
+// Pengingat di setiap kotak isian bebas: jangan tulis data pasien (UU PDP; data kesehatan = data spesifik)
+const TEKS_INGAT = 'Jangan tulis nama, nomor rekam medis, atau data pasien lain.';
+function pasangPengingat(root) {
+  root.querySelectorAll('textarea:not([data-ingat])').forEach(t => {
+    t.dataset.ingat = '1';
+    const p = document.createElement('p'); p.className = 'kecil ingat'; p.textContent = TEKS_INGAT;
+    t.insertAdjacentElement('afterend', p);
+  });
+}
+new MutationObserver(() => pasangPengingat(document.getElementById('isi'))).observe(document.getElementById('isi'), { childList: true, subtree: true });
 function halamanBelumTerdaftar() {
   $('#menu').innerHTML = '<button id="keluar">Keluar</button>'; $('#keluar').onclick = () => sb.auth.signOut();
   $('#isi').innerHTML = `<div class="kartu"><h1>Akun belum terdaftar</h1>
@@ -151,12 +198,13 @@ function halamanBelumTerdaftar() {
 function gambarMenu() {
   const m = [['#/', 'Beranda'], ['#/baru', '+ Formulir baru']];
   if (punya('pengadministrasi') || punya('admin') || punya('ppk') || punya('ka_tu')) m.push(['#/ttd', 'Tanda tangan basah']);
+  if (bisaAmbilNomor()) m.push(['#/nomor', 'Ambil nomor']);
   if (punya('admin')) m.push(['#/admin', 'Pegawai & peran']);
   const daftar = peranPejabat();
   const pilihSebagai = MODE_UJI && daftar.length > 1 ? `<label class="sebagai">Coba sebagai
     <select id="sebagai"><option value="">Semua peran</option>${daftar.map(r => `<option value="${r}" ${r === S.sebagai ? 'selected' : ''}>${esc(NAMA_PERAN[r] || r)}</option>`).join('')}</select></label>` : '';
   $('#menu').innerHTML = m.map(([h, t]) => `<a href="${h}" data-hal="${h}">${t}</a>`).join('') + pilihSebagai +
-    `<span class="nama-akun">${esc(S.saya.nama)}</span><button id="keluar" title="${esc(S.email)}">Keluar</button>`;
+    `<a href="privasi.html" class="kecil">Privasi</a><span class="nama-akun">${esc(S.saya.nama)}</span><button id="keluar" title="${esc(S.email)}">Keluar</button>`;
   $('#keluar').onclick = () => sb.auth.signOut();
   if ($('#sebagai')) $('#sebagai').onchange = e => {
     simpanLokal('cobaSebagai', e.target.value || null); terapkanSebagai(); gambarMenu();
@@ -169,7 +217,7 @@ function gambarMenu() {
 }
 function arahkan() {
   const [, hal, idMentah] = (location.hash || '#/').split('?')[0].split('/');
-  const peta = { '': beranda, baru: formulirBaru, f: detailFormulir, p: detailPaket, s: cetakSurat, ttd: halamanTtd, admin: halamanAdmin };
+  const peta = { '': beranda, baru: formulirBaru, f: detailFormulir, p: detailPaket, s: cetakSurat, ttd: halamanTtd, nomor: halamanNomor, admin: halamanAdmin };
   window.onbeforeunload = null; $('#isi').oninput = null; $('#isi').onchange = null;
   document.body.classList.remove('menu-buka');
   const kini = '#/' + (hal || '');
@@ -221,6 +269,7 @@ function muatSheetJS() {
   if (window.XLSX) return Promise.resolve();
   return new Promise((ok, gagal) => {
     const s = document.createElement('script'); s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    s.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT'; s.crossOrigin = 'anonymous'; // SRI (20 Des 2026)
     s.onload = ok; s.onerror = () => gagal(new Error('Pembaca Excel gagal dimuat. Periksa koneksi internet lalu coba lagi.'));
     document.head.appendChild(s);
   });
@@ -314,7 +363,7 @@ async function editorFormulir(f, pulih) {
       <label>Satuan <span class="wajib">*</span><input class="satuan" value="${esc(it.satuan)}" placeholder="rim/box/pcs"></label>
       <label>Harga satuan (Rp, sudah termasuk pajak) <span class="wajib">*</span><input class="harga" type="number" min="0" step="any" value="${esc(it.harga_satuan)}"><span class="kecil sumber-harga"></span></label>
       <label>Stok gudang (bila tahu)<input class="stok" type="number" step="any" value="${esc(it.stok_gudang)}"></label>
-      <label class="ket-wadah">Keterangan<input class="ket" value="${esc(it.keterangan)}" placeholder="boleh kosong"></label>
+      <label class="ket-wadah">Keterangan<input class="ket" value="${esc(it.keterangan)}" placeholder="boleh kosong; jangan tulis data pasien"></label>
       <label class="centang modal-wadah"><input type="checkbox" class="usul-modal" ${it.usulan_modal ? 'checked' : ''}> Usulan barang modal/aset <span class="kecil">(diputuskan Pengurus Barang)</span></label>
       <div class="subtotal"></div>
       <button class="kedua-bahaya hapus" title="Hapus barang ini">Hapus</button>`;
@@ -499,7 +548,7 @@ async function detailFormulir(id) {
     q(sb.from('formulir_item').select('*, mata_anggaran(kode,pekerjaan,no_rba)').eq('formulir_id', id).order('urut')),
     q(sb.from('paraf_log').select('*, pegawai(nama)').eq('formulir_id', id).is('paket_id', null).order('id')),
     q(sb.from('paket').select('id,nomor_paket,nama_paket,status,nilai_perkiraan').eq('formulir_id', id).order('nomor_paket')),
-    q(sb.from('surat').select('id,jenis,nomor,tanggal,status,ttd_basah_pada,batas_ttd_basah').eq('formulir_id', id).order('nomor_urut')),
+    q(sb.from('surat').select('id,jenis,nomor,tanggal,status,sumber,ttd_basah_pada,batas_ttd_basah').eq('formulir_id', id).order('nomor_urut')),
     rpc('antrean_formulir_saya')]);
   const peranLangkah = PERAN_STATUS[f.status];
   const giliran = antrean.some(a => a.id === id) && punya(peranLangkah);
@@ -579,7 +628,7 @@ async function detailFormulir(id) {
       } catch (e) { setNotis(`Formulir <b>belum bisa diajukan</b>: ${esc(bersihkanGalat(e))}`, 'merah'); }
       ulang();
     };
-    $('#batalkan').onclick = async () => { const a = prompt('Alasan pembatalan:'); if (!a) return; await rpc('batalkan_formulir', { p_id: id, p_alasan: a }); setNotis('Formulir dibatalkan.', 'kuning'); ulang(); };
+    $('#batalkan').onclick = async () => { const a = prompt('Alasan pembatalan (jangan tulis data pasien):'); if (!a) return; await rpc('batalkan_formulir', { p_id: id, p_alasan: a }); setNotis('Formulir dibatalkan.', 'kuning'); ulang(); };
     return;
   }
   if (f.status === 'ditahan' && punya('perencana')) {
@@ -624,7 +673,7 @@ async function detailFormulir(id) {
   isi.querySelectorAll('select.ma').forEach(s => s.onchange = async () => { if (!s.value) return; await rpc('perencana_tetapkan_anggaran', { p_item: s.dataset.item, p_mata_anggaran: s.value }); pesan('Mata anggaran tersimpan.'); ulang(); });
   isi.querySelectorAll('select.modal').forEach(s => s.onchange = async () => { if (!s.value) return; await rpc('pengurus_tetapkan_modal', { p_item: s.dataset.item, p_modal: s.value === 'true' }); pesan('Tersimpan.'); });
   isi.querySelectorAll('input.ubah-jml').forEach(inp => inp.onchange = async () => {
-    const c = prompt('Alasan perubahan jumlah (wajib bila menambah):') || null;
+    const c = prompt('Alasan perubahan jumlah (wajib bila menambah; jangan tulis data pasien):') || null;
     const s = await rpc('atasan_ubah_jumlah', { p_item: inp.dataset.item, p_jumlah: +inp.value, p_catatan: c });
     pesan(s === 'menunggu_perencana' ? 'Jumlah bertambah: formulir kembali ke Perencana.' : 'Jumlah diubah.'); ulang();
   });
@@ -642,8 +691,8 @@ function riwayat(log) {
 }
 function tabelSurat(surat) {
   return `<div class="tabel-gulir"><table><tr><th>Jenis</th><th>Nomor</th><th>Tanggal</th><th>TTD basah</th><th></th></tr>${surat.map(s => `<tr><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${esc(s.nomor)}</td><td>${tgl(s.tanggal)}</td>
-    <td>${s.ttd_basah_pada ? '<span class="label hijau">sudah, ' + tgl(s.ttd_basah_pada) + '</span>' : `<span class="label ${new Date(s.batas_ttd_basah) < new Date() ? 'merah' : 'kuning'}">belum · batas ${tgl(s.batas_ttd_basah)}</span>`}</td>
-    <td><a class="tombol kecil-tombol" href="#/s/${s.id}">Lihat & cetak</a></td></tr>`).join('')}</table></div>`;
+    <td>${s.status === 'batal' ? '<span class="label merah">nomor batal</span>' : s.ttd_basah_pada ? '<span class="label hijau">sudah, ' + tgl(s.ttd_basah_pada) + '</span>' : `<span class="label ${new Date(s.batas_ttd_basah) < new Date() ? 'merah' : 'kuning'}">belum · batas ${tgl(s.batas_ttd_basah)}</span>`}</td>
+    <td>${s.sumber === 'luar' ? '<span class="kecil">dibuat di luar sistem</span>' : `<a class="tombol kecil-tombol" href="#/s/${s.id}">Lihat & cetak</a>`}</td></tr>`).join('')}</table></div>`;
 }
 
 // ---------- paket: cek katalog → PPK → kirim ke PP → reviu ----------
@@ -653,7 +702,7 @@ async function detailPaket(id) {
   if (!k) { isi.innerHTML = '<p>Paket tidak ditemukan.</p>'; return; }
   const [item, surat, log, spj] = await Promise.all([
     q(sb.from('formulir_item').select('*').eq('paket_id', id).order('urut')),
-    q(sb.from('surat').select('id,jenis,nomor,tanggal,status,ttd_basah_pada,batas_ttd_basah').or(`paket_id.eq.${id}${k.induk_paket_id ? ',paket_id.eq.' + k.induk_paket_id : ''}`).order('nomor_urut')),
+    q(sb.from('surat').select('id,jenis,nomor,tanggal,status,sumber,ttd_basah_pada,batas_ttd_basah').or(`paket_id.eq.${id}${k.induk_paket_id ? ',paket_id.eq.' + k.induk_paket_id : ''}`).order('nomor_urut')),
     q(sb.from('paraf_log').select('*, pegawai(nama)').eq('paket_id', id).order('id')),
     rpc('checklist_pembayaran', { p_paket: id })]);
   const bisaUbah = ['cek_katalog', 'persiapan', 'dikembalikan_ke_ppk'].includes(k.status);
@@ -674,7 +723,7 @@ async function detailPaket(id) {
    <div id="cek"></div><div id="bantuan"></div><div id="ppk"></div><div id="reviu"></div>
    ${k.catatan_reviu_pp ? `<div class="kartu peringatan"><b>Catatan reviu PP:</b> ${esc(k.catatan_reviu_pp)}</div>` : ''}
    <div id="spj"></div>
-   ${kotak('Surat', surat.length ? tabelSurat(surat) : '<p class="kecil">Belum ada.</p>')}
+   ${kotak('Surat', (surat.length ? tabelSurat(surat) : '<p class="kecil">Belum ada.</p>') + (bisaAmbilNomor() && STATUS_BOLEH_NOMOR.includes(k.status) ? `<p><a class="tombol kedua" href="#/nomor/${k.id}">Ambil nomor dokumen</a> <span class="kecil">Untuk Surat Pesanan dan berita acara yang masih dibuat dengan generator.</span></p>` : ''))}
    ${kotak('Riwayat paket', log.length ? riwayat(log) : '<p class="kecil">Belum ada.</p>')}`;
   const ulang = () => detailPaket(id);
   // 1. Cek katalog (PP / tenaga pendukung PP / PPK)
@@ -819,6 +868,11 @@ async function cetakSurat(id) {
   const s = (await q(sb.from('surat').select('*').eq('id', id)))[0];
   if (!s) { $('#isi').innerHTML = judulHalaman('Surat') + '<p>Surat tidak ditemukan.</p>'; return; }
   document.title = (NAMA_SURAT[s.jenis] || 'Surat') + ' ' + (s.nomor || '') + ' · Formulir BLUD';
+  if (s.sumber === 'luar') {
+    $('#isi').innerHTML = `${judulHalaman(esc(NAMA_SURAT[s.jenis]) + ' ' + esc(s.nomor), [['', NAMA_SURAT[s.jenis]]])}
+      <p>Naskah dokumen ini dibuat di luar sistem. Sistem hanya mencatat nomor, tanggal, dan perihalnya: ${esc(s.perihal)}.</p>`;
+    return;
+  }
   const d = s.isi;
   const plt = p => (p?.plt && /plt/i.test(p.plt) ? 'Plt. ' : '');
   const total = (d.item || []).reduce((t, i) => t + (i.jumlah_harga || 0), 0);
@@ -888,6 +942,95 @@ async function cetakSurat(id) {
    <div class="sistem">Disetujui di sistem pada ${waktu(d.disetujui_di_sistem?.pada)} oleh ${esc(d.disetujui_di_sistem?.oleh)}. Tanda tangan basah paling lambat ${tgl(s.batas_ttd_basah)}.</div></div>`}${lampiran}`;
 }
 
+// ---------- ambil nomor dokumen & buku nomor ----------
+async function halamanNomor(paketId) {
+  const isi = $('#isi');
+  if (!bisaAmbilNomor()) { isi.innerHTML = judulHalaman('Ambil nomor dokumen', [['', 'Ambil nomor']]) + '<p>Halaman ini untuk Pengadministrasi, PP, dan PPK.</p>'; return; }
+  isi.innerHTML = '<p>Memuat…</p>';
+  const [paket, buku] = await Promise.all([
+    q(sb.from('paket').select('id,nomor_paket,nama_paket,status').in('status', STATUS_BOLEH_NOMOR).order('dibuat_pada', { ascending: false }).limit(200)),
+    q(sb.from('surat').select('id,tahun,jenis,nomor_urut,akhiran,nomor,tanggal,status,alasan_batal,sumber,sumber_dana,perihal,paket_id,ttd_basah_pada,disetujui_oleh,pengambil:pegawai!surat_disetujui_oleh_fkey(nama),paket(nomor_paket,nama_paket)')
+      .order('tahun', { ascending: false }).order('nomor_urut', { ascending: false }).order('akhiran').limit(300))]);
+  const opsi = (arr, v) => arr.map(([a, b]) => `<option value="${esc(a)}" ${a === (v ?? '') ? 'selected' : ''}>${esc(b)}</option>`).join('');
+  isi.innerHTML = `${judulHalaman('Ambil nomor dokumen', [['', 'Ambil nomor']])}${ambilNotis()}
+   ${kotak('Ambil nomor', `<p class="kecil">Untuk dokumen yang naskahnya dibuat di luar sistem. Tanggal selalu hari ini, jadi ambil nomor pada hari kejadiannya.</p>
+    <div class="grid"><label>Untuk <span class="wajib">*</span><select id="n-paket">${opsi([['', '(pilih)'], ['APBD', 'Pengadaan APBD (di luar formulir BLUD)'], ...paket.map(p => [p.id, p.nomor_paket + ' · ' + p.nama_paket])], paket.some(p => p.id === paketId) ? paketId : '')}</select></label>
+    <label>Jenis dokumen <span class="wajib">*</span><select id="n-jenis"></select></label>
+    <label id="wadah-transaksi">Transaksi berita acara<select id="n-transaksi"></select></label>
+    <label id="wadah-kode">Kode klasifikasi <span class="wajib">*</span><select id="n-kode">${opsi([['', '(pilih)'], ['PN.01.00', 'PN.01.00 · Rencana dan kebutuhan'], ['PN.01.01', 'PN.01.01 · Persiapan dan pemilihan'], ['PN.01.02', 'PN.01.02 · Kontrak dan serah terima']])}</select></label>
+    <label class="penuh">Perihal <span class="wajib">*</span><input id="n-perihal" maxlength="300" placeholder="mis. Belanja ATK, CV Contoh"></label></div>
+    <p class="kecil" id="ket-transaksi">Berita acara satu transaksi memakai satu nomor dasar: a = BAHP, b = BAST penyedia ke PPK, c = BAST PPK ke KPA, d = BAST KPA ke Pengurus Barang, e = BAPP.</p>
+    <button id="n-ambil" class="besar">Ambil nomor</button>`, 'Pengadministrasi / PP / PPK')}
+   ${kotak('Buku nomor', `<label>Cari<input id="n-cari" placeholder="nomor, perihal, paket, atau nama pengambil"></label><div id="n-buku"></div>`)}`;
+
+  const JENIS_BLUD = ['surat_pesanan', 'bahp', 'bast', 'bast_kpa', 'bast_pengurus_barang', 'bapp', 'spk', 'surat_perjanjian', 'ba_hasil_pl', 'lainnya'];
+  const JENIS_APBD = ['nota_dinas_pptk', 'surat_kpa_ppk', 'surat_ppk_pp', ...JENIS_BLUD];
+  const untuk = () => $('#n-paket').value;
+  const aturTransaksi = () => {
+    const ba = !!HURUF_BA[$('#n-jenis').value];
+    $('#wadah-transaksi').hidden = $('#ket-transaksi').hidden = !ba;
+    $('#wadah-kode').hidden = $('#n-jenis').value !== 'lainnya';
+    if (!ba) return;
+    // Satu pilihan per nomor dasar pada paket (atau APBD) yang dipilih
+    const dasar = new Map();
+    buku.filter(s => s.akhiran && (untuk() === 'APBD' ? s.sumber_dana === 'APBD' : s.paket_id === untuk())).forEach(s => {
+      const kunci = s.tahun + '/' + s.nomor_urut;
+      if (!dasar.has(kunci)) dasar.set(kunci, { id: s.id, urut: s.nomor_urut, perihal: s.perihal, akhiran: [] });
+      dasar.get(kunci).akhiran.push(s.akhiran + (s.status === 'batal' ? ' (batal)' : ''));
+    });
+    const daftar = [...dasar.values()].map(d => [d.id, `${d.urut} · ${d.perihal} · sudah ada: ${d.akhiran.join(', ')}`]);
+    // Paket BLUD: bawaan melanjutkan transaksi terakhir. APBD: harus dipilih sendiri, karena transaksinya tidak terikat paket.
+    $('#n-transaksi').innerHTML = opsi([...(untuk() === 'APBD' && daftar.length ? [['', '(pilih)']] : []), ...daftar, ['baru', 'Transaksi baru (nomor dasar baru)']], untuk() === 'APBD' && daftar.length ? '' : daftar.length ? daftar[0][0] : 'baru');
+  };
+  const isiPerihal = () => { const p = paket.find(x => x.id === untuk()); if (p && !$('#n-perihal').dataset.diubah) $('#n-perihal').value = p.nama_paket; };
+  const aturJenis = () => {
+    const lama = $('#n-jenis').value;
+    const daftar = untuk() === 'APBD' ? JENIS_APBD : JENIS_BLUD;
+    $('#n-jenis').innerHTML = opsi([['', '(pilih)'], ...daftar.map(j => [j, NAMA_SURAT[j] + (HURUF_BA[j] ? ` (akhiran ${HURUF_BA[j]})` : '')])], daftar.includes(lama) ? lama : '');
+    isiPerihal(); aturTransaksi();
+  };
+  $('#n-perihal').oninput = () => { $('#n-perihal').dataset.diubah = '1'; };
+  $('#n-paket').onchange = aturJenis; $('#n-jenis').onchange = aturTransaksi; aturJenis();
+
+  $('#n-ambil').onclick = async () => {
+    const jenis = $('#n-jenis').value, perihal = $('#n-perihal').value.trim(), tr = $('#n-transaksi').value;
+    if (!untuk()) return pesan('Pilih paket atau APBD.', true);
+    if (!jenis) return pesan('Pilih jenis dokumen.', true);
+    if (HURUF_BA[jenis] && !tr) return pesan('Pilih transaksi yang ada atau transaksi baru.', true);
+    if (jenis === 'lainnya' && !$('#n-kode').value) return pesan('Pilih kode klasifikasi.', true);
+    if (!perihal) return pesan('Isi perihal.', true);
+    if (!confirm(`Ambil nomor ${NAMA_SURAT[jenis]} bertanggal hari ini?\n\n${perihal}`)) return;
+    $('#n-ambil').disabled = true;       // mencegah nomor terambil dua kali karena klik ganda
+    try {
+      const hasil = (await rpc('ambil_nomor_dokumen', { p_jenis: jenis, p_perihal: perihal, p_paket: untuk() === 'APBD' ? null : untuk(),
+        p_transaksi: HURUF_BA[jenis] && tr !== 'baru' ? tr : null, p_transaksi_baru: !!HURUF_BA[jenis] && tr === 'baru',
+        p_kode: jenis === 'lainnya' ? $('#n-kode').value : null }))[0];
+      const dasar = HURUF_BA[jenis] ? hasil.nomor.match(/^\d+/)[0] : '';
+      setNotis(`Nomor ${esc(NAMA_SURAT[jenis])}: <b class="nomor-besar">${esc(hasil.nomor)}</b> tanggal <b>${tgl(hasil.tanggal)}</b>.${dasar ? `<br><span class="kecil">Di generator BAST, isi "Nomor dasar berita acara" dengan <b>${dasar}</b>.</span>` : ''}`);
+      halamanNomor(paketId);
+    } catch (e) { $('#n-ambil').disabled = false; }
+  };
+
+  const gambarBuku = () => {
+    const c = $('#n-cari').value.trim().toLowerCase();
+    const baris = buku.filter(s => !c || [s.nomor, s.perihal, s.paket?.nomor_paket, s.paket?.nama_paket, s.pengambil?.nama, NAMA_SURAT[s.jenis]].join(' ').toLowerCase().includes(c));
+    $('#n-buku').innerHTML = baris.length ? `<table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Dokumen</th><th>Perihal</th><th>Diambil</th><th></th></tr></thead><tbody>${baris.map(s => {
+      const bolehBatal = s.sumber === 'luar' && s.status !== 'batal' && !s.ttd_basah_pada && (punya('pengadministrasi') || punya('admin') || s.disetujui_oleh === S.saya.id);
+      return `<tr><td data-label="Nomor"><b>${esc(s.nomor)}</b></td><td data-label="Tanggal">${tgl(s.tanggal)}</td><td data-label="Dokumen">${esc(NAMA_SURAT[s.jenis])}<br><span class="kecil">${esc(s.sumber_dana)}${s.paket ? ` · <a href="#/p/${s.paket_id}">${esc(s.paket.nomor_paket)}</a>` : ''}</span></td>
+        <td data-label="Perihal">${esc(s.perihal || s.paket?.nama_paket)}${s.status === 'batal' ? `<br><span class="label merah">batal</span> <span class="kecil">${esc(s.alasan_batal)}</span>` : ''}</td>
+        <td data-label="Diambil">${s.sumber === 'sistem' ? 'otomatis' : esc(s.pengambil?.nama)}</td><td>${bolehBatal ? `<button class="kedua kecil-tombol" data-batal="${s.id}" data-nomor="${esc(s.nomor)}">Batalkan</button>` : ''}</td></tr>`; }).join('')}</tbody></table>
+      ${buku.length === 300 ? '<p class="kecil">Menampilkan 300 nomor terbaru.</p>' : ''}` : '<p class="kecil">Tidak ada nomor yang cocok.</p>';
+    $('#n-buku').querySelectorAll('[data-batal]').forEach(b => b.onclick = async () => {
+      const alasan = prompt(`Alasan membatalkan nomor ${b.dataset.nomor}? Nomor tetap tercatat dan tidak dipakai lagi.`);
+      if (alasan === null) return;
+      if (!alasan.trim()) return pesan('Alasan wajib diisi.', true);
+      await rpc('batalkan_nomor_dokumen', { p_surat: b.dataset.batal, p_alasan: alasan });
+      setNotis(`Nomor ${esc(b.dataset.nomor)} dibatalkan.`, 'kuning'); halamanNomor(paketId);
+    });
+  };
+  $('#n-cari').oninput = gambarBuku; gambarBuku();
+}
+
 // ---------- tanda tangan basah ----------
 async function halamanTtd() {
   const data = await q(sb.from('surat_ttd_tertunda').select('*').order('batas_ttd_basah'));
@@ -895,7 +1038,7 @@ async function halamanTtd() {
   $('#isi').innerHTML = `${judulHalaman('Tanda tangan basah', [['', 'Tanda tangan basah']])}
    <p class="kecil">Surat yang sudah disetujui di sistem tetapi kertasnya belum ditandatangani. Batasnya 5 hari kerja sejak disetujui dan sebelum BAST.
    ${bisa ? 'Setelah kertas kembali bertanda tangan, isi tanggalnya lalu tekan <b>Catat</b>.' : 'Pencatatan dilakukan Pengadministrasi; halaman ini untuk memantau.'}</p>
-   ${kotak(`Belum ditandatangani (${data.length})`, data.length ? `<div class="tabel-gulir"><table><tr><th>Nomor</th><th>Jenis</th><th>Tanggal</th><th>Batas</th>${bisa ? '<th>Tanggal TTD</th>' : ''}</tr>${data.map(s => `<tr><td><a href="#/s/${s.id}">${esc(s.nomor)}</a></td><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${tgl(s.tanggal)}</td>
+   ${kotak(`Belum ditandatangani (${data.length})`, data.length ? `<div class="tabel-gulir"><table><tr><th>Nomor</th><th>Jenis</th><th>Tanggal</th><th>Batas</th>${bisa ? '<th>Tanggal TTD</th>' : ''}</tr>${data.map(s => `<tr><td>${s.sumber === 'luar' ? esc(s.nomor) : `<a href="#/s/${s.id}">${esc(s.nomor)}</a>`}</td><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${tgl(s.tanggal)}</td>
    <td>${s.terlambat ? '<span class="label merah">terlambat</span> ' : ''}${tgl(s.batas_ttd_basah)}</td>${bisa ? `<td><input type="date" data-s="${s.id}" style="width:160px"> <button data-catat="${s.id}">Catat</button></td>` : ''}</tr>`).join('')}</table></div>` : '<p class="kecil">Tidak ada. Semua surat sudah ditandatangani.</p>')}`;
   $('#isi').querySelectorAll('[data-catat]').forEach(b => b.onclick = async () => {
     const t = $(`[data-s="${b.dataset.catat}"]`).value; if (!t) return pesan('Isi tanggal tanda tangan.', true);
