@@ -1,4 +1,4 @@
-/* Formulir Permintaan Belanja BLUD - halaman web (versi 14, 28 Des 2026: gudang Dapur; pesanan sampai BAPP di pesanan.js).
+/* SAPI (Sistem Administrasi Pengadaan Internal) - halaman web (versi 17, 29 Des 2026: nama SAPI; v16: pendaftaran Gmail pegawai; pesanan sampai BAPP di pesanan.js).
    Semua aturan (siapa boleh apa, urutan paraf, penomoran) dijaga di basis data.
    Berkas ini hanya menampilkan data dan memanggil "tombol alur" (fungsi rpc). */
 'use strict';
@@ -88,7 +88,7 @@ const PERAN_TUGAS_PAKET = { 'Reviu PP': ['pp'], 'Cek katalog INAPROC': ['pp', 't
   'Terbitkan BAST ke Pengurus Barang': ['pengurus_barang', 'pengadministrasi'] };
 // Judul halaman + jejak menu (masukan No. 23)
 function judulHalaman(judul, jejak = [], ekor = '') {
-  document.title = judul.replace(/<[^>]+>/g, '') + ' · Formulir BLUD';
+  document.title = judul.replace(/<[^>]+>/g, '') + ' · SAPI';
   const remah = [['#/', 'Beranda'], ...jejak];
   return `<nav class="remah">${remah.map(([h, t], i) => h && i < remah.length - 1 ? `<a href="${h}">${esc(t)}</a>` : `<span>${esc(t)}</span>`).join(' › ')}</nav>
     <div class="judul-halaman"><h1>${judul}</h1>${ekor}</div>`;
@@ -125,6 +125,7 @@ async function mulai() {
   const hariIni = new Date().toISOString().slice(0, 10);
   S.semuaPeran = S.peran.filter(p => p.mulai <= hariIni && (!p.selesai || p.selesai >= hariIni));
   terapkanSebagai();
+  if (punya('admin')) await hitungPendaftaran();
   gambarMenu();
   window.addEventListener('hashchange', arahkan);
   arahkan();
@@ -143,7 +144,7 @@ function terapkanSebagai() {
 function halamanMasuk() {
   $('#menu').innerHTML = '';
   $('#isi').innerHTML = `<div class="kartu masuk">
-    <h1>Masuk</h1><p>Gunakan akun Gmail yang sudah didaftarkan admin.</p>
+    <h1>Masuk ke SAPI</h1><p>Gunakan akun Gmail Anda. Bila belum terdaftar, Anda bisa mendaftar setelah masuk.</p>
     <button id="google" class="besar">Masuk dengan Google</button>
     <details><summary class="kecil">Tidak bisa masuk dengan Google?</summary>
     <p class="kecil">Kirim tautan masuk ke email Anda:</p>
@@ -196,10 +197,34 @@ function pasangPengingat(root) {
   });
 }
 new MutationObserver(() => pasangPengingat(document.getElementById('isi'))).observe(document.getElementById('isi'), { childList: true, subtree: true });
-function halamanBelumTerdaftar() {
+// Pendaftaran Gmail (0032): hanya mencatat permintaan. Akses baru ada setelah admin menyetujui.
+async function halamanBelumTerdaftar(ubah = false) {
   $('#menu').innerHTML = '<button id="keluar">Keluar</button>'; $('#keluar').onclick = () => sb.auth.signOut();
+  const { pendaftaran: d, unit } = await rpc('pendaftaran_saya');
+  const akun = `<p>Anda masuk dengan <b>${esc(S.email)}</b>. Bukan akun yang ingin dipakai? Tekan <b>Keluar</b>, lalu masuk dengan Gmail lain.</p>`;
+  if (d && d.status === 'menunggu' && !ubah) {
+    $('#isi').innerHTML = `<div class="kartu"><h1>Akun belum terdaftar</h1>
+      <div class="notis kuning"><b>Pendaftaran terkirim, menunggu persetujuan admin.</b><br>${esc(d.nama)} · ${esc((unit || []).find(u => u.id === d.unit_id)?.nama || '')}<br><span class="kecil">Dikirim ${waktu(d.dibuat_pada)}</span></div>
+      ${akun}<div class="tombol-baris"><button id="cek" class="besar">Periksa lagi</button><button id="ubah" class="kedua">Perbaiki isian</button></div></div>`;
+    $('#cek').onclick = () => location.reload();
+    $('#ubah').onclick = () => halamanBelumTerdaftar(true);
+    return;
+  }
   $('#isi').innerHTML = `<div class="kartu"><h1>Akun belum terdaftar</h1>
-    <p>Email <b>${esc(S.email)}</b> belum tercatat pada data pegawai. Minta admin sistem mengisi email ini pada nama Anda, lalu muat ulang halaman.</p></div>`;
+    ${d && d.status === 'ditolak' ? `<div class="notis merah"><b>Pendaftaran sebelumnya ditolak.</b> Alasan: ${esc(d.catatan)}<br>Anda bisa memperbaiki isian dan mengirim lagi.</div>` : ''}
+    ${akun}<p>Pegawai Puskesmas Kecamatan Menteng dapat mendaftarkan Gmail ini. Admin memeriksa dan menyetujuinya sebelum sistem bisa dipakai.</p>
+    <div class="grid"><label>Nama lengkap <span class="wajib">*</span><input id="d-nama" maxlength="100" autocomplete="name" value="${esc(d ? d.nama : '')}"></label>
+    <label>Unit <span class="wajib">*</span><select id="d-unit"><option value="">(pilih unit)</option>${(unit || []).map(u => `<option value="${u.id}" ${d && d.unit_id === u.id ? 'selected' : ''}>${esc(u.nama)}</option>`).join('')}</select></label></div>
+    <p class="kecil">Nama, unit, dan Gmail Anda disimpan untuk memeriksa pendaftaran ini. Lihat <a href="privasi.html" target="_blank" rel="noopener">Pemberitahuan Privasi</a>.</p>
+    <button id="d-kirim" class="besar">Daftarkan Gmail ini</button></div>`;
+  $('#d-kirim').onclick = async () => {
+    const nama = $('#d-nama').value.trim(), u = $('#d-unit').value;
+    if (nama.length < 3) return pesan('Isi nama lengkap Anda.', true);
+    if (!u) return pesan('Pilih unit Anda.', true);
+    $('#d-kirim').disabled = true;
+    try { await rpc('ajukan_pendaftaran', { p_nama: nama, p_unit: u }); await halamanBelumTerdaftar(); }
+    catch (e) { if ($('#d-kirim')) $('#d-kirim').disabled = false; }
+  };
 }
 function gambarMenu() {
   const m = [['#/', 'Beranda'], ['#/baru', '+ Formulir baru']];
@@ -207,7 +232,7 @@ function gambarMenu() {
   if (punya('ppk')) m.push(['#/gabung', 'Gabung mingguan']);
   if (bisaKelolaPenyedia()) m.push(['#/penyedia', 'Penyedia']);
   if (bisaAmbilNomor()) m.push(['#/nomor', 'Ambil nomor']);
-  if (punya('admin')) m.push(['#/admin', 'Pegawai & peran']);
+  if (punya('admin')) m.push(['#/admin', 'Pegawai & peran' + (S.jumlahDaftar ? ` (${S.jumlahDaftar})` : '')]);
   const daftar = peranPejabat();
   const pilihSebagai = MODE_UJI && daftar.length > 1 ? `<label class="sebagai">Coba sebagai
     <select id="sebagai"><option value="">Semua peran</option>${daftar.map(r => `<option value="${r}" ${r === S.sebagai ? 'selected' : ''}>${esc(NAMA_PERAN[r] || r)}</option>`).join('')}</select></label>` : '';
@@ -881,7 +906,7 @@ const KOP = `<table class="kop"><tr><td class="kop-logo"><img src="logo-jaya-ray
 async function cetakSurat(id) {
   const s = (await q(sb.from('surat').select('*').eq('id', id)))[0];
   if (!s) { $('#isi').innerHTML = judulHalaman('Surat') + '<p>Surat tidak ditemukan.</p>'; return; }
-  document.title = (NAMA_SURAT[s.jenis] || 'Surat') + ' ' + (s.nomor || '') + ' · Formulir BLUD';
+  document.title = (NAMA_SURAT[s.jenis] || 'Surat') + ' ' + (s.nomor || '') + ' · SAPI';
   if (s.sumber === 'luar') {
     $('#isi').innerHTML = `${judulHalaman(esc(NAMA_SURAT[s.jenis]) + ' ' + esc(s.nomor), [['', NAMA_SURAT[s.jenis]]])}
       <p>Naskah dokumen ini dibuat di luar sistem. Sistem hanya mencatat nomor, tanggal, dan perihalnya: ${esc(s.perihal)}.</p>`;
@@ -1065,10 +1090,58 @@ async function halamanTtd() {
 
 // ---------- admin: pegawai & peran (v8: pegawai baru, pilihan dari daftar, jejak perubahan) ----------
 const DAFTAR_PERAN = Object.keys(NAMA_PERAN);
+async function hitungPendaftaran() {
+  const { count } = await sb.from('pendaftaran_akun').select('id', { count: 'exact', head: true }).eq('status', 'menunggu');
+  S.jumlahDaftar = count || 0;
+}
+// Nama tanpa gelar, untuk mengusulkan pasangan di daftar pegawai (usulan saja; admin yang memutuskan).
+const namaDasar = t => { let s = String(t || '').toLowerCase().split(',')[0].replace(/[.'`]/g, ' ').replace(/\s+/g, ' ').trim(), lama; do { lama = s; s = s.replace(/^(ns|bdn|apt|drg|dr|rd|rr|hj|h) /, ''); } while (s !== lama); return s; };
+function usulPegawai(nama, pegawai) {
+  const n = namaDasar(nama), kata = n.split(' '), urut = d => d.sort((a, b) => !!b.email - !!a.email);
+  const persis = urut(pegawai.filter(p => p.aktif && namaDasar(p.nama) === n));
+  if (persis.length) return { id: persis[0].id, persis: true };
+  if (kata.length < 2) return null;
+  const mirip = urut(pegawai.filter(p => { const k = namaDasar(p.nama).split(' '); return p.aktif && k.length > 1 && (kata.every(x => k.includes(x)) || k.every(x => kata.includes(x))); }));
+  return mirip.length ? { id: mirip[0].id, persis: false } : null;
+}
+function kotakPendaftaran(daftar, pegawai, unit) {
+  if (!daftar.length) return '';
+  const opsi = id => pegawai.filter(p => p.aktif).map(p => `<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${esc(p.nama)}${p.email ? ' · ' + esc(p.email) : ''}</option>`).join('');
+  return `<div class="kartu sorot" id="kotak-daftar"><h2>Pendaftaran menunggu persetujuan (${daftar.length})</h2>
+    <p class="kecil">Pastikan orangnya benar pegawai dan Gmail-nya benar miliknya. Siapa pun yang punya tautan web bisa mengisi nama orang lain. Persetujuan hanya memberi peran Pemohon.</p>
+    <div class="tabel-gulir"><table><tr><th>Nama yang diisi</th><th>Gmail</th><th>Unit</th><th>Pasangkan dengan</th><th></th></tr>
+    ${daftar.map(d => { const u = usulPegawai(d.nama, pegawai); return `<tr data-d="${d.id}"><td>${esc(d.nama)}<br><span class="kecil">${waktu(d.dibuat_pada)}</span></td><td>${esc(d.email)}</td><td>${esc(unit.find(x => x.id === d.unit_id)?.nama || '')}</td>
+      <td><select class="d-pasang"><option value="">(pilih)</option><option value="baru">+ Pegawai baru: ${esc(d.nama)}</option>${opsi(u?.id)}</select>
+        <br><span class="kecil">${u ? (u.persis ? 'Nama sama ditemukan.' : 'Hanya mirip, mohon diperiksa.') : 'Nama tidak ditemukan. Pilih dari daftar atau buat pegawai baru.'}</span></td>
+      <td><button class="d-setuju">Setujui</button> <button class="d-tolak kedua">Tolak</button></td></tr>`; }).join('')}</table></div></div>`;
+}
+function pasangPendaftaran(daftar, pegawai, aktif) {
+  document.querySelectorAll('#kotak-daftar tr[data-d]').forEach(tr => {
+    const d = daftar.find(x => x.id === tr.dataset.d), sel = tr.querySelector('.d-pasang');
+    const selesai = async t => { setNotis(t); await hitungPendaftaran(); gambarMenu(); halamanAdmin(); };
+    tr.querySelector('.d-setuju').onclick = async () => {
+      if (!sel.value) return pesan('Pilih nama pegawainya, atau "+ Pegawai baru".', true);
+      const p = pegawai.find(x => x.id === sel.value);
+      const ganti = !!(p && p.email && p.email !== d.email);
+      const lain = p ? [...new Set(aktif.filter(r => r.pegawai_id === p.id && r.peran !== 'pemohon').map(r => NAMA_PERAN[r.peran] || r.peran))] : [];
+      if (ganti && lain.length) return pesan(`${p.nama} memegang peran ${lain.join(', ')}. Ganti Gmail-nya langsung di tabel bawah setelah memastikan orangnya.`, true);
+      if (ganti && !confirm(`${p.nama} sudah punya Gmail ${p.email}.\nGanti menjadi ${d.email}? Gmail lama tidak bisa dipakai masuk lagi.`)) return;
+      if (!ganti && lain.length && !confirm(`PERHATIAN: ${p.nama} memegang peran ${lain.join(', ')}.\n${d.email} akan langsung mendapat wewenang itu. Sudah dipastikan orangnya?`)) return;
+      tr.querySelector('.d-setuju').disabled = true;
+      try { const nama = await rpc('setujui_pendaftaran', { p_id: d.id, p_pegawai: p ? p.id : null, p_ganti: ganti }); await selesai(`Pendaftaran <b>${esc(nama)}</b> (${esc(d.email)}) disetujui sebagai Pemohon.`); }
+      catch (e) { tr.querySelector('.d-setuju').disabled = false; }
+    };
+    tr.querySelector('.d-tolak').onclick = async () => {
+      const c = prompt('Alasan penolakan (dibaca pendaftar):', 'Nama atau unit tidak sesuai data pegawai.');
+      if (c == null) return; if (!c.trim()) return pesan('Alasan wajib diisi.', true);
+      await rpc('tolak_pendaftaran', { p_id: d.id, p_catatan: c }); await selesai(`Pendaftaran ${esc(d.nama)} ditolak.`);
+    };
+  });
+}
 async function halamanAdmin() {
   if (!punya('admin')) { $('#isi').innerHTML = judulHalaman('Pegawai & peran', [['', 'Pegawai & peran']]) + '<p>Hanya admin.</p>'; return; }
-  const [pegawai, unit, peran] = await Promise.all([
-    q(sb.from('pegawai').select('*').order('nama')), q(sb.from('unit').select('id,nama,klaster,keterangan').eq('aktif', true).order('nama')), q(sb.from('peran_pegawai').select('*').order('peran'))]);
+  const [pegawai, unit, peran, daftar] = await Promise.all([
+    q(sb.from('pegawai').select('*').order('nama')), q(sb.from('unit').select('id,nama,klaster,keterangan').eq('aktif', true).order('nama')), q(sb.from('peran_pegawai').select('*').order('peran')), q(sb.from('pendaftaran_akun').select('*').eq('status', 'menunggu').order('dibuat_pada'))]);
   const hariIni = new Date().toISOString().slice(0, 10);
   const aktif = peran.filter(r => !r.selesai || r.selesai >= hariIni);
   const namaPeg = id => pegawai.find(p => p.id === id)?.nama || '';
@@ -1081,7 +1154,7 @@ async function halamanAdmin() {
     const jejak = `Mulai ${tgl(r.mulai)}${r.dibuat_oleh ? ', ditambahkan oleh ' + namaPeg(r.dibuat_oleh) : ''}${r.keterangan ? ' · ' + r.keterangan : ''}`;
     return `<span class="label" title="${esc(jejak)}">${esc(NAMA_PERAN[r.peran] || r.peran)}${esc(lingkup)} <a href="#" data-hapus="${r.id}" title="akhiri peran">×</a></span>`;
   };
-  $('#isi').innerHTML = `${judulHalaman('Pegawai & peran', [['', 'Pegawai & peran']])}${ambilNotis()}
+  $('#isi').innerHTML = `${judulHalaman('Pegawai & peran', [['', 'Pegawai & peran']])}${ambilNotis()}${kotakPendaftaran(daftar, pegawai, unit)}
    <details class="kartu lipat" id="kotak-baru"><summary><b>+ Pegawai baru</b> <span class="kecil">(untuk orang yang belum ada di daftar, mis. tenaga kontrak)</span></summary>
      <div class="grid"><label>Nama lengkap dan gelar <span class="wajib">*</span><input id="b-nama"></label><label>NIP/NRK (boleh kosong)<input id="b-nip"></label>
      <label>Gmail <span class="wajib">*</span><input id="b-email" type="email" placeholder="nama@gmail.com"></label><label>Unit<select id="b-unit">${opsiUnit('')}</select></label>
@@ -1099,6 +1172,7 @@ async function halamanAdmin() {
        <input class="pr-ket" placeholder="keterangan, mis. Plt. selama cuti" hidden>
        <button class="pr-ok kecil-tombol" hidden>Tambah</button></div></td>
      <td><button class="simpan">Simpan</button></td></tr>`).join('')}</table></div>`;
+  pasangPendaftaran(daftar, pegawai, aktif);
   $('#saring').oninput = e => { const k = e.target.value.toLowerCase(); $('#tp').querySelectorAll('tr[data-p]').forEach(tr => tr.hidden = !tr.dataset.cari.includes(k)); };
   $('#b-simpan').onclick = async () => {
     const nama = $('#b-nama').value.trim(), email = $('#b-email').value.trim().toLowerCase();

@@ -218,3 +218,7 @@ p.peringatan{background:var(--merah-muda);border:1px solid #f3b8b2;color:#7a1c16
 .surat.padat .ttd,.surat.padat .dua-ttd{margin-top:10px}
 .surat.padat .sistem{margin-top:8px}
 @media print{.surat.padat{font-size:10.5pt;line-height:1.28}}
+/* ===== versi 17 (29 Des 2026): nama SAPI ===== */
+.nama-sapi{font-size:1.25em;letter-spacing:.06em}
+.kepanjangan{font-weight:400;margin-left:4px}
+@media (max-width:760px){.kepanjangan{font-size:.8em}}
