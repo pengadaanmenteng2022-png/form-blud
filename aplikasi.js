@@ -370,7 +370,7 @@ async function editorFormulir(f, pulih) {
       <label>Jumlah <span class="wajib">*</span><input class="jml" type="number" min="0" step="any" value="${esc(it.jumlah_diminta)}"></label>
       <label>Satuan <span class="wajib">*</span><input class="satuan" value="${esc(it.satuan)}" placeholder="rim/box/pcs"></label>
       <label>Harga satuan (Rp, sudah termasuk pajak) <span class="wajib">*</span><input class="harga" type="number" min="0" step="any" value="${esc(it.harga_satuan)}"><span class="kecil sumber-harga"></span></label>
-      <label>Stok gudang (bila tahu)<input class="stok" type="number" step="any" value="${esc(it.stok_gudang)}"></label>
+      <label>Stok gudang (bila tahu)<input class="stok" type="number" step="any" value="${esc(it.stok_gudang)}"><span class="kecil sumber-stok"></span></label>
       <label class="ket-wadah">Keterangan<input class="ket" value="${esc(it.keterangan)}" placeholder="boleh kosong; jangan tulis data pasien"></label>
       <label class="centang modal-wadah"><input type="checkbox" class="usul-modal" ${it.usulan_modal ? 'checked' : ''}> Usulan barang modal/aset <span class="kecil">(diputuskan Pengurus Barang)</span></label>
       <div class="subtotal"></div>
@@ -380,11 +380,11 @@ async function editorFormulir(f, pulih) {
     d.querySelectorAll('.jml,.harga').forEach(i => i.oninput = hitung);
     const nama = d.querySelector('.nama'), hasil = d.querySelector('.cari-hasil');
     nama.oninput = () => {
-      d.dataset.barang = ''; d.dataset.gudang = ''; d.querySelector('.sumber-harga').textContent = '';
+      d.dataset.barang = ''; d.dataset.gudang = ''; d.querySelector('.sumber-harga').textContent = ''; d.querySelector('.sumber-stok').textContent = '';
       clearTimeout(nama.t); nama.t = setTimeout(async () => {
         const kata = nama.value.trim(); if (kata.length < 2) { hasil.hidden = true; return; }
-        const data = await q(sb.from('master_barang').select('id,kode,nama,satuan,merk,harga_satuan,stok,ganda,gudang').eq('aktif', true).ilike('nama', `%${kata}%`).limit(20));
-        hasil.innerHTML = data.map(b => `<div data-b='${esc(JSON.stringify(b))}'><b>${esc(b.nama)}</b><br><span class="kecil">${esc(NAMA_GUDANG[b.gudang] || '')} · ${esc(b.satuan || '')}${b.merk ? ' · ' + esc(b.merk) : ''}${b.harga_satuan != null ? ' · harga gudang ' + rp(b.harga_satuan) : ''}${b.stok != null ? ' · stok ' + angka(b.stok) : ''}${b.ganda ? ' · (nama ganda)' : ''}</span></div>`).join('') || '<div class="kecil">Tidak ditemukan di daftar gudang. Barang baru akan dicatat sesuai ketikan; pilih gudang tujuan sendiri.</div>';
+        const data = await q(sb.from('master_barang').select('id,kode,nama,satuan,merk,harga_satuan,stok,stok_per,ganda,gudang').eq('aktif', true).ilike('nama', `%${kata}%`).limit(20));
+        hasil.innerHTML = data.map(b => `<div data-b='${esc(JSON.stringify(b))}'><b>${esc(b.nama)}</b><br><span class="kecil">${esc(NAMA_GUDANG[b.gudang] || '')} · ${esc(b.satuan || '')}${b.merk ? ' · ' + esc(b.merk) : ''}${b.harga_satuan != null ? ' · harga gudang ' + rp(b.harga_satuan) : ''}${b.stok != null ? ' · stok ' + angka(b.stok) + (b.stok_per ? ' per ' + tgl(b.stok_per) : '') : ''}${b.ganda ? ' · (nama ganda)' : ''}</span></div>`).join('') || '<div class="kecil">Tidak ditemukan di daftar gudang. Barang baru akan dicatat sesuai ketikan; pilih gudang tujuan sendiri.</div>';
         hasil.hidden = false;
         hasil.querySelectorAll('div[data-b]').forEach(x => x.onclick = () => {
           const b = JSON.parse(x.dataset.b);
@@ -398,7 +398,7 @@ async function editorFormulir(f, pulih) {
           d.dataset.barang = b.id; d.dataset.gudang = b.gudang || ''; nama.value = b.nama;
           d.querySelector('.satuan').value = b.satuan || '';
           if (b.harga_satuan != null) { d.querySelector('.harga').value = b.harga_satuan; d.querySelector('.sumber-harga').textContent = 'dari harga gudang'; }
-          if (b.stok != null) d.querySelector('.stok').value = b.stok; hasil.hidden = true; hitung(); tandai();
+          d.querySelector('.stok').value = b.stok != null ? b.stok : ''; d.querySelector('.sumber-stok').textContent = b.stok != null && b.stok_per ? 'menurut sheet gudang per ' + tgl(b.stok_per) : ''; hasil.hidden = true; hitung(); tandai();
         });
       }, 300);
     };
@@ -456,7 +456,7 @@ async function editorFormulir(f, pulih) {
     const cocok = {};
     for (let i = 0; i < nama.length; i += 40) {
       const pot = nama.slice(i, i + 40).map(n => n.replace(/["\\]/g, c => '\\' + c));
-      const data = await q(sb.from('master_barang').select('id,nama,satuan,harga_satuan,stok,gudang').eq('aktif', true).or(pot.map(n => `nama.ilike."${n}"`).join(',')));
+      const data = await q(sb.from('master_barang').select('id,nama,satuan,harga_satuan,stok,stok_per,gudang').eq('aktif', true).or(pot.map(n => `nama.ilike."${n}"`).join(',')));
       data.forEach(b => { const k = b.nama.trim().toLowerCase(); (cocok[k] = cocok[k] || []).push(b); });
     }
     // buang baris kosong di formulir
@@ -476,6 +476,7 @@ async function editorFormulir(f, pulih) {
         keterangan: b.keterangan, usulan_modal: b.modal, barang_id: m ? m.id : '', gudang_barang: m ? m.gudang || '' : '' });
       const d = wadah.lastElementChild;
       if (m && b.harga == null && m.harga_satuan != null) d.querySelector('.sumber-harga').textContent = 'dari harga gudang';
+      if (m && m.stok != null && m.stok_per) d.querySelector('.sumber-stok').textContent = 'menurut sheet gudang per ' + tgl(m.stok_per);
       const kurang = [!(b.jumlah > 0) && 'jumlah', !(b.satuan || (m && m.satuan)) && 'satuan', !(b.harga > 0 || (m && m.harga_satuan > 0)) && 'harga'].filter(Boolean);
       if (kurang.length) catatan = (catatan ? catatan + ' ' : '') + 'Lengkapi: ' + kurang.join(', ') + '.';
       if (catatan) { kuning++; d.classList.add('tanda-kuning'); d.insertAdjacentHTML('beforeend', `<div class="catatan-kuning">${esc(catatan)}</div>`);
