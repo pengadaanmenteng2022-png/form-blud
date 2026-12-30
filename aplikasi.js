@@ -1,4 +1,4 @@
-/* SAPI (Sistem Administrasi Pengadaan Internal) - halaman web (versi 17, 29 Des 2026: nama SAPI; v16: pendaftaran Gmail pegawai; pesanan sampai BAPP di pesanan.js).
+/* SAPI (Sistem Administrasi Pengadaan Internal) - halaman web (versi 20, 30 Des 2026: anggaran, persetujuan ulang, survei harga, dan HPS ada di anggaran-hps.js; v19: daftar kerja dan pemantauan; v18: catat tanda tangan basah di tabel Surat, tahap pengadaan di Beranda dan formulir, satu giliran PPK/PP; v17: nama SAPI; v16: pendaftaran Gmail pegawai; pesanan sampai BAPP di pesanan.js).
    Semua aturan (siapa boleh apa, urutan paraf, penomoran) dijaga di basis data.
    Berkas ini hanya menampilkan data dan memanggil "tombol alur" (fungsi rpc). */
 'use strict';
@@ -45,7 +45,7 @@ const NAMA_STATUS = {
   draf: 'Draf', menunggu_pj_gudang: 'Menunggu PJ Gudang', menunggu_pengurus_barang: 'Menunggu Pengurus Barang',
   menunggu_perencana: 'Menunggu Perencana', menunggu_atasan_unit: 'Menunggu Atasan unit/PJ Klaster',
   menunggu_pptk: 'Menunggu PPTK', menunggu_ka_tu: 'Menunggu Ka TU', menunggu_kapus: 'Menunggu Kepala Puskesmas',
-  disetujui: 'Disetujui Kapus', dikembalikan: 'Dikembalikan', batal: 'Batal', ditahan: 'Ditahan Perencana (menunggu anggaran)',
+  disetujui: 'Disetujui KPA', dikembalikan: 'Dikembalikan', batal: 'Batal', ditahan: 'Ditahan Perencana (menunggu anggaran)',
   cek_katalog: 'Cek katalog', persiapan: 'Persiapan PPK', dikirim_ke_pp: 'Dikirim ke PP',
   dikembalikan_ke_ppk: 'Dikembalikan ke PPK', pemilihan: 'Pemilihan penyedia', kontrak: 'Kontrak',
   diterima: 'Diterima', selesai: 'Selesai', digabung: 'Digabung'
@@ -57,7 +57,10 @@ const NAMA_TINDAKAN = { ajukan: 'Diajukan', paraf: 'Diparaf', dilewati: 'Dilewat
   buat_pesanan: 'Pesanan dibuat', batal_dokumen: 'Dokumen dibatalkan', permohonan_serah_terima: 'Permohonan serah terima dari penyedia', periksa: 'Barang diperiksa',
   bahp: 'Hasil pemeriksaan ditetapkan', bast: 'BAST', bapp: 'BAPP', bast_pengurus_barang: 'BAST ke Pengurus Barang', terima_sederhana: 'Serah terima dicatat',
   penilaian_kinerja: 'Kinerja penyedia dinilai', tutup_sisa: 'Sisa barang ditutup', gabung: 'Digabung', batal_gabung: 'Penggabungan dibatalkan', susulkan: 'Permintaan susulan',
-  minta_bantuan_pp: 'PPK minta bantuan PP', usulan_pp: 'Usulan PP dikirim ke PPK', pakai_usulan_pp: 'PPK memakai usulan PP' };
+  minta_harga: 'Harga penawaran diminta ke PP', isi_harga: 'Harga penawaran diisi PP', sahkan_mendesak: 'Sifat mendesak disahkan', tolak_mendesak: 'Sifat mendesak tidak disahkan', survei_dini: 'Survei harga lebih awal',
+  tetapkan_harga: 'Harga ditetapkan PPK', ulang_buka: 'Diajukan untuk persetujuan ulang', ulang_perencana: 'Persetujuan ulang: ditelaah Perencana', ulang_pemohon: 'Persetujuan ulang: penyesuaian disetujui pemohon',
+  ulang_pptk: 'Persetujuan ulang: disetujui PPTK', ulang_setuju: 'Persetujuan ulang: disetujui KPA', ulang_kembali: 'Persetujuan ulang: dikembalikan',
+  minta_bantuan_pp: 'PPK minta PP mengecek', tarik_bantuan_pp: 'Permintaan ke PP ditarik kembali PPK', usulan_pp: 'Hasil PP dikembalikan ke PPK', pakai_usulan_pp: 'PPK memakai usulan PP' };
 const NAMA_SURAT = { nota_dinas_pptk: 'Nota Dinas PPTK', surat_kpa_ppk: 'Surat KPA kepada PPK',
   surat_ppk_pp: 'Surat PPK kepada PP', surat_pesanan: 'Surat Pesanan', spk: 'SPK', surat_perjanjian: 'Surat Perjanjian',
   ba_hasil_pl: 'BA Hasil Pengadaan Langsung', bahp: 'BAHP', bast: 'BAST penyedia ke PPK', bast_kpa: 'BAST PPK ke KPA',
@@ -82,10 +85,96 @@ const NAMA_KLASTER_PENDEK = k => k ? NAMA_KLASTER[k] : 'Pustu';
 // Peran yang memaraf tiap status formulir
 const PERAN_STATUS = { menunggu_pj_gudang: 'pj_gudang', menunggu_pengurus_barang: 'pengurus_barang', menunggu_perencana: 'perencana',
   menunggu_atasan_unit: 'atasan_unit', menunggu_pptk: 'pptk', menunggu_ka_tu: 'ka_tu', menunggu_kapus: 'kapus' };
-const PERAN_TUGAS_PAKET = { 'Reviu PP': ['pp'], 'Cek katalog INAPROC': ['pp', 'tenaga_pendukung_pp', 'ppk'], 'Penilaian & persiapan PPK': ['ppk'],
-  'Buat Surat Pesanan': ['pp'], 'Catat pesanan/kontrak': ['ppk'], 'Catat permohonan serah terima': ['pengadministrasi'], 'Periksa barang': ['pemeriksa'],
-  'Tetapkan hasil pemeriksaan': ['ppk'], 'Terbitkan BAST': ['ppk'], 'Catat serah terima': ['ppk'], 'Terbitkan BAPP': ['ppk'], 'Isi penilaian kinerja': ['ppk'],
-  'Terbitkan BAST ke Pengurus Barang': ['pengurus_barang', 'pengadministrasi'] };
+// Tahap pengadaan (masukan No. 28, 29, 47): dipakai Beranda, halaman formulir, dan halaman paket
+const TAHAP_PAKET = ['Cek katalog', 'Penilaian PPK', 'Reviu PP', 'Pesanan', 'Barang datang & BAST', 'BAPP', 'Selesai'];
+const tahapKe = (status, sudahCek) => status === 'dikembalikan_ke_ppk' || (status === 'cek_katalog' && sudahCek) ? 1
+  : ['cek_katalog', 'persiapan', 'dikirim_ke_pp', 'pemilihan', 'kontrak', 'diterima', 'selesai'].indexOf(status);
+function jejakPaket(status, sudahCek) {
+  const selesai = status === 'selesai', kini = selesai ? TAHAP_PAKET.length : tahapKe(status, sudahCek);
+  return jejakHtml(TAHAP_PAKET.map((nm, i) => ({ nm, ket: nm === 'Selesai' ? '' : i < kini ? 'selesai' : i === kini ? 'sedang berjalan' : '' })), Math.max(0, kini), kini < 0);
+}
+// Kelompok pekerjaan (masukan No. 58): [judul bila giliran pengguna, judul bila menunggu pihak lain]. Kodenya dari basis data (0037).
+const KELOMPOK = {
+  paraf: ['Formulir perlu Anda paraf', 'Formulir masih diparaf pihak lain'], ditahan: ['Ditahan, menunggu anggaran', 'Ditahan Perencana, menunggu anggaran'],
+  sahkan_mendesak: ['Permintaan mendesak, perlu Anda sahkan', 'Menunggu pengesahan mendesak'], pp_harga: ['Perbaikan atau pemeliharaan, perlu harga penawaran', 'Menunggu harga penawaran dari PP'], survei_dini: ['Permintaan mendesak, bisa disurvei lebih awal', 'Disurvei lebih awal'],
+  ulang_perencana: ['Survei melebihi nilai yang disetujui, perlu Anda telaah', 'Persetujuan ulang, ditelaah Perencana'], ulang_pemohon: ['Jumlah atau spesifikasi disesuaikan, perlu persetujuan Anda', 'Persetujuan ulang, menunggu pemohon'],
+  ulang_pptk: ['Persetujuan ulang, perlu Anda putuskan', 'Persetujuan ulang, menunggu PPTK'], ulang_kapus: ['Persetujuan ulang, perlu Anda putuskan', 'Persetujuan ulang, menunggu KPA'],
+  ppk_baru: ['Baru disetujui KPA, belum diproses', 'Baru disetujui KPA, belum diproses PPK'], ppk_putus: ['Survei selesai, menunggu keputusan Anda', 'Survei selesai, menunggu keputusan PPK'],
+  ppk_kembali: ['Dikembalikan PP, perlu diperbaiki', 'Dikembalikan PP, sedang diperbaiki PPK'], pp_survei: ['Diminta survei oleh PPK', 'Sedang disurvei PP'],
+  pp_reviu: ['Kiriman resmi PPK, perlu direviu', 'Sedang direviu PP'], pesan: ['Perlu dibuatkan pesanan', 'Menunggu pesanan dibuat'],
+  barang: ['Sudah dipesan, catat saat barang datang', 'Sudah dipesan, menunggu barang'], periksa: ['Barang datang, perlu Anda periksa', 'Barang datang, menunggu pemeriksaan'],
+  bast: ['Barang sudah diperiksa, perlu ditetapkan atau dibuatkan BAST', 'Barang sudah diperiksa, menunggu BAST'], bapp: ['Perlu diterbitkan BAPP', 'Barang diterima, menunggu BAPP'],
+  bast_pb: ['Perlu BAST ke Pengurus Barang', 'Menunggu BAST ke Pengurus Barang'], kinerja: ['Perlu penilaian kinerja penyedia', 'Menunggu penilaian kinerja penyedia'], selesai: ['', 'Selesai']
+};
+const SETELAH_DATANG = ['periksa', 'bast', 'bapp', 'bast_pb', 'kinerja'];
+// Judul gabungan untuk daftar "menunggu pihak lain" sesuai rancangan yang disetujui
+const TUNGGU_KHUSUS = {
+  ppk: { pp_reviu: 'Sudah di PP, menunggu pesanan atau barang', pesan: 'Sudah di PP, menunggu pesanan atau barang', barang: 'Sudah di PP, menunggu pesanan atau barang', periksa: 'Barang datang, menunggu pemeriksaan atau BAST', bast: 'Barang datang, menunggu pemeriksaan atau BAST' },
+  pp: Object.fromEntries(SETELAH_DATANG.map(k => [k, 'Barang sudah datang, sedang diselesaikan']))
+};
+const kodeKelompok = k => k.startsWith('paraf_') ? 'paraf' : k;
+const peranAktif = () => { const p = [...new Set(S.peran.map(x => x.peran))].filter(x => x !== 'pemohon'); return S.sebagai && S.sebagai !== 'admin' ? p.filter(x => x !== 'admin') : p; };
+// Pekerjaan pihak lain yang relevan bagi peran ini
+function bolehTampilTunggu(k, peran) {
+  const ada = d => d.some(r => peran.includes(r));
+  if (k === 'sahkan_mendesak' || k === 'survei_dini') return false; // formulirnya sudah tampil di kelompok paraf
+  if (k.startsWith('ulang_') && peran.includes('perencana')) return true;
+  if (k === 'paraf' || k === 'ditahan' || k === 'pp_harga') return ada(['pj_gudang', 'pengurus_barang', 'perencana', 'atasan_unit', 'pptk', 'ka_tu', 'kapus', 'admin']);
+  if (ada(['ppk', 'pptk', 'ka_tu', 'kapus', 'admin'])) return true;
+  if (ada(['pp', 'tenaga_pendukung_pp'])) return ['barang', ...SETELAH_DATANG, 'selesai'].includes(k);
+  return ada(['pemeriksa', 'pengadministrasi', 'pengurus_barang']) && ['barang', 'periksa', 'bast'].includes(k);
+}
+const namaHari = h => h ? `${h} hari kerja` : 'hari ini';
+const tandaHari = d => d.kelompok === 'barang' ? `<span class="${d.mandek ? 'teks-merah' : ''}">${d.mandek ? 'Lewat batas pesanan' : 'Batas pesanan'} ${tgl(d.tenggat)}</span>` : `<span class="${d.mandek ? 'teks-merah' : ''}">${namaHari(d.hari)}${d.mandek ? ' ⚠' : ''}</span>`;
+function daftarKerja(daftar) {
+  const peran = peranAktif(), khusus = TUNGGU_KHUSUS[peran.length === 1 ? (peran[0] === 'tenaga_pendukung_pp' ? 'pp' : peran[0]) : ''] || {}, urut = Object.keys(KELOMPOK);
+  const giliran = new Map(), tunggu = new Map();
+  [...daftar].sort((a, b) => urut.indexOf(kodeKelompok(a.kelompok)) - urut.indexOf(kodeKelompok(b.kelompok)) || (b.mendesak - a.mendesak) || String(a.sejak || '').localeCompare(String(b.sejak || ''))).forEach(d => {
+    const k = kodeKelompok(d.kelompok), g = d.giliran && (k === 'ulang_pemohon' || d.peran.some(r => peran.includes(r)));
+    if (!g && !bolehTampilTunggu(k, peran)) return;
+    const judul = g ? KELOMPOK[k][0] : khusus[k] || KELOMPOK[k][1], m = g ? giliran : tunggu;
+    m.set(judul, [...(m.get(judul) || []), d]);
+  });
+  const kelompok = (m, g) => [...m.entries()].map(([judul, isi]) => { const lewat = g ? isi.filter(d => d.mandek).length : 0; return `<details class="kelompok" ${g ? 'open' : ''}><summary><b>${judul}</b> <span class="jumlah ${g ? 'giliran' : ''}">${isi.length}</span>${lewat ? ` <span class="teks-merah kecil">${lewat} lewat batas</span>` : ''}</summary>
+    <table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Uraian</th><th>${g ? 'Yang perlu dilakukan' : 'Langkah sekarang'}</th>${g ? '<th>Menunggu</th>' : ''}</tr></thead><tbody>${isi.map(d => `<tr><td data-label="Nomor"><a href="#/${d.jenis === 'formulir' ? 'f' : 'p'}/${d.id}">${esc(d.nomor)}</a></td>
+      <td data-label="Uraian"><div>${esc(d.uraian)}${tandaMendesak(d.mendesak)}<div class="kecil">${esc(d.unit)} · ${rp(d.nilai)}</div></div></td>
+      <td data-label="Langkah"><div>${esc(d.tugas)}${!g && d.peran.length ? `<div class="kecil">oleh ${esc(pelaku(d.peran))}</div>` : ''}</div></td>${g ? `<td data-label="Menunggu"><div>${tandaHari(d)}</div></td>` : ''}</tr>`).join('')}</tbody></table></details>`; }).join('');
+  const n = [...giliran.values()].reduce((t, x) => t + x.length, 0);
+  return `<section class="kartu sorot"><div class="kartu-judul"><h3>Perlu Anda kerjakan</h3><span class="angka-besar">${n}</span></div>${n ? kelompok(giliran, true) : '<p class="kecil">Tidak ada yang perlu Anda kerjakan sekarang.</p>'}</section>
+    ${tunggu.size ? `<section class="kartu"><div class="kartu-judul"><h3>Menunggu pihak lain</h3><a class="kecil" href="#/pantau">Lihat pemantauan</a></div>${kelompok(tunggu, false)}</section>` : ''}`;
+}
+
+// Progres untuk pemohon (masukan No. 60), sampai barang diterima
+const PERJALANAN = ['Disetujui KPA', 'Disiapkan PPK', 'Diperiksa PP', 'Dipesan', 'Barang diterima', 'Selesai'];
+const POSISI = { ...Object.fromEntries(['perencana', 'pemohon', 'pptk', 'kapus'].map(x => ['ulang_' + x, 'Harga hasil survei sedang disetujui ulang'])), ppk_baru: 'Sedang disiapkan PPK', ppk_putus: 'Sedang disiapkan PPK', ppk_kembali: 'Sedang disiapkan PPK', pp_survei: 'PP sedang menyurvei harga', pp_reviu: 'Sedang diperiksa Pejabat Pengadaan',
+  pesan: 'Pesanan sedang dibuat', barang: 'Sudah dipesan, menunggu barang dari penyedia', periksa: 'Barang sudah datang, sedang diperiksa', bast: 'Barang sudah diperiksa, serah terima sedang diproses',
+  bapp: 'Barang sudah diterima, administrasi sedang diselesaikan', bast_pb: 'Barang sudah diterima, administrasi sedang diselesaikan', kinerja: 'Barang sudah diterima, administrasi sedang diselesaikan' };
+const langkahJalan = r => ({ dikirim_ke_pp: 2, pemilihan: 3, kontrak: ['periksa', 'bast'].includes(r.kelompok) ? 4 : 3, diterima: 5, selesai: 6 })[r.status] ?? 1;
+const posisiPaket = r => r.status === 'selesai' ? 'Pengadaan selesai' : POSISI[r.kelompok] || NAMA_STATUS[r.status];
+const lamaPaket = r => r.status === 'selesai' || !r.kelompok ? '' : r.kelompok === 'barang' ? `${r.mandek ? 'melewati batas pesanan' : 'batas pesanan'} ${tgl(r.tenggat)}` : `di ${pelaku(r.peran)}, ${r.hari ? 'sudah ' + namaHari(r.hari) : 'mulai hari ini'}`;
+const jejakJalan = r => { const kini = langkahJalan(r); return jejakHtml(PERJALANAN.map((nm, i) => ({ nm, ket: i === kini ? (kini === 5 ? 'administrasi akhir' : 'sekarang di sini') : '' })), kini, r.status === 'batal'); };
+const ambilProgres = async ids => ids.length ? await rpc('progres_formulir', { p_formulir: ids }) : [];
+// Kolom status di daftar formulir: tahap yang sedang berjalan, bukan hanya "disetujui"
+function statusFormulir(r, progres) {
+  const p = progres.filter(x => x.formulir_id === r.id);
+  if (r.status !== 'disetujui' || !p.some(x => x.paket_id)) return label(r.status) + tandaMendesak(mendesakSah(r)) + (p[0] && r.status !== 'disetujui' ? `<div class="kecil tahap-kecil">${p[0].hari ? 'sudah ' + namaHari(p[0].hari) : 'mulai hari ini'}</div>` : '');
+  return p.map(x => { const kini = langkahJalan(x); return `<div class="jalan-kecil"><span class="label ${x.status === 'selesai' ? 'hijau' : 'kuning'} lipat-teks">${esc(posisiPaket(x))}</span>
+    <span class="ruas" role="img" aria-label="Langkah ${Math.min(kini + 1, 6)} dari 6">${PERJALANAN.map((n, i) => `<i class="${i < kini ? 'sudah' : i === kini ? 'kini' : ''}" title="${n}"></i>`).join('')}</span><div class="kecil">${p.length > 1 ? esc(x.nomor_paket) + ' · ' : ''}${esc(lamaPaket(x))}</div></div>`; }).join('') + tandaMendesak(mendesakSah(r));
+}
+// Mendesak diisi pemohon saat pengajuan dan terlihat di semua langkah (masukan No. 53)
+const tandaMendesak = ya => ya ? ' <span class="label merah">Mendesak</span>' : '';
+const mendesakSah = f => f.mendesak && f.mendesak_putusan !== 'tidak';
+const alasanMendesak = f => `<div class="notis ${f.mendesak_putusan === 'tidak' ? 'kuning' : 'merah'}"><b>Permintaan mendesak${f.mendesak_putusan === 'disahkan' ? `, disahkan ${waktu(f.mendesak_pada)}` : f.mendesak_putusan === 'tidak' ? ' tidak disahkan. Diproses seperti permintaan biasa' : ', menunggu pengesahan Ka TU'}.</b> Alasan pemohon: ${esc(f.alasan_mendesak || '(belum ditulis)')}</div>`;
+async function ambilTahap(ids) {
+  const peta = new Map(); if (!ids.length) return peta;
+  (await rpc('tahap_paket', { p_paket: [...new Set(ids)] })).forEach(b => {
+    const t = peta.get(b.paket_id) || { ...b, tugas: [] };
+    if (b.tugas) t.tugas.push({ nama: b.tugas, peran: b.peran }); peta.set(b.paket_id, t);
+  });
+  return peta;
+}
+const pelaku = peran => { const n = peran.map(p => NAMA_PERAN[p]); return n.length > 2 ? n.slice(0, -1).join(', ') + ', atau ' + n[n.length - 1] : n.join(' atau '); };
+const tugasHtml = t => !t ? '' : t.tugas.length ? t.tugas.map(x => `<div>${esc(x.nama)} <span class="kecil">oleh ${esc(pelaku(x.peran))}</span></div>`).join('') : esc(NAMA_STATUS[t.status] || t.status);
 // Judul halaman + jejak menu (masukan No. 23)
 function judulHalaman(judul, jejak = [], ekor = '') {
   document.title = judul.replace(/<[^>]+>/g, '') + ' · SAPI';
@@ -107,7 +196,7 @@ function jejakHtml(langkah, kini, batal) {
   }).join('')}</ol>`;
   const k = Math.max(0, Math.min(kini, langkah.length - 1));
   const ringkas = `<div class="jejak-ringkas"><div><b>Langkah ${k + 1} dari ${langkah.length}:</b> ${esc(langkah[k].nm)}${langkah[k].ket ? ` <span class="kecil">(${esc(langkah[k].ket)})</span>` : ''}</div>
-    <div class="kemajuan"><span style="width:${Math.round((batal ? 0 : kini) / (langkah.length - 1) * 100)}%"></span></div></div>`;
+    <div class="kemajuan"><span style="width:${Math.round((batal ? 0 : k) / (langkah.length - 1) * 100)}%"></span></div></div>`;
   return lengkap + ringkas;
 }
 
@@ -228,6 +317,8 @@ async function halamanBelumTerdaftar(ubah = false) {
 }
 function gambarMenu() {
   const m = [['#/', 'Beranda'], ['#/baru', '+ Formulir baru']];
+  m.push(['#/pantau', 'Pemantauan']);
+  if (['perencana', 'pptk', 'kapus', 'ka_tu', 'admin'].some(punya)) m.push(['#/anggaran', 'Anggaran']);
   if (punya('pengadministrasi') || punya('admin') || punya('ppk') || punya('ka_tu')) m.push(['#/ttd', 'Tanda tangan basah']);
   if (punya('ppk')) m.push(['#/gabung', 'Gabung mingguan']);
   if (bisaKelolaPenyedia()) m.push(['#/penyedia', 'Penyedia']);
@@ -250,7 +341,7 @@ function gambarMenu() {
 }
 function arahkan() {
   const [, hal, idMentah] = (location.hash || '#/').split('?')[0].split('/');
-  const peta = { '': beranda, baru: formulirBaru, f: detailFormulir, p: detailPaket, s: cetakSurat, ttd: halamanTtd, nomor: halamanNomor, gabung: halamanGabung, penyedia: halamanPenyedia, contoh: cetakContohPermohonan, nilai: cetakPenilaian, bagi: cetakPembagian, admin: halamanAdmin };
+  const peta = { '': beranda, baru: formulirBaru, f: detailFormulir, p: detailPaket, s: cetakSurat, ttd: halamanTtd, nomor: halamanNomor, gabung: halamanGabung, pantau: halamanPantau, penyedia: halamanPenyedia, contoh: cetakContohPermohonan, nilai: cetakPenilaian, bagi: cetakPembagian, admin: halamanAdmin, anggaran: halamanAnggaran };
   window.onbeforeunload = null; $('#isi').oninput = null; $('#isi').onchange = null;
   document.body.classList.remove('menu-buka');
   const kini = '#/' + (hal || '');
@@ -262,34 +353,61 @@ function arahkan() {
 // ---------- beranda ----------
 async function beranda() {
   const isi = $('#isi'); isi.innerHTML = '<p>Memuat…</p>';
-  const [antreanMentah, antreanPaketMentah, milik] = await Promise.all([
-    rpc('antrean_formulir_saya'), rpc('antrean_paket_saya'),
-    q(sb.from('formulir').select('id,nomor,status,keperluan,tanggal,dibuat_pada,diperbarui_pada,unit(nama)').eq('pemohon_id', S.saya.id).order('dibuat_pada', { ascending: false }).limit(50))]);
-  // Saring tugas sesuai peran yang sedang dipakai ("Coba sebagai")
-  const antrean = antreanMentah.filter(r => r.status === 'ditahan' ? punya('perencana') : punya(PERAN_STATUS[r.status]));
-  const antreanPaket = antreanPaketMentah.filter(p => (PERAN_TUGAS_PAKET[p.tugas] || []).some(punya));
-  let paket = [];
-  if (punya('ppk') || punya('pp') || punya('tenaga_pendukung_pp') || punya('pptk') || punya('kapus') || punya('pemeriksa') || punya('pengurus_barang') || punya('pengadministrasi'))
-    paket = await q(sb.from('paket').select('id,nomor_paket,nama_paket,status,nilai_perkiraan').not('status', 'in', '(selesai,batal,digabung)').order('dibuat_pada', { ascending: false }).limit(50));
-  let semua = [];
-  if (pejabat()) semua = await q(sb.from('formulir').select('id,nomor,status,keperluan,tanggal,unit(nama),pemohon:pegawai!formulir_pemohon_id_fkey(nama)').neq('status', 'draf').order('diperbarui_pada', { ascending: false }).limit(30));
+  const kolom = 'id,nomor,status,mendesak,mendesak_putusan,keperluan,tanggal,unit(nama)';
+  const [daftar, notifikasi, milik, semua] = await Promise.all([rpc('daftar_kerja'), kotakPemberitahuan(),
+    q(sb.from('formulir').select(kolom + ',dibuat_pada').eq('pemohon_id', S.saya.id).order('dibuat_pada', { ascending: false }).limit(50)),
+    pejabat() ? q(sb.from('formulir').select(kolom + ',pemohon:pegawai!formulir_pemohon_id_fkey(nama)').neq('status', 'draf').order('diperbarui_pada', { ascending: false }).limit(30)) : []]);
+  const progres = await ambilProgres([...new Set([...milik, ...semua].filter(r => r.status !== 'draf').map(r => r.id))]);
   const belumAjukan = milik.filter(r => ['draf', 'dikembalikan'].includes(r.status));
-  const jumlahTugas = antrean.length + antreanPaket.length;
-  const barisF = (r, pem) => `<tr><td data-label="Nomor"><a href="#/f/${r.id}">${esc(r.nomor || '(draf)')}</a></td><td data-label="Unit">${esc(r.unit?.nama)}</td>${pem ? `<td data-label="Pemohon">${esc(r.pemohon?.nama)}</td>` : ''}<td data-label="Keperluan">${esc(r.keperluan)}</td><td data-label="Status">${label(r.status)}</td></tr>`;
+  const tabelF = (d, pem) => `<table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Unit</th>${pem ? '<th>Pemohon</th>' : ''}<th>Keperluan</th><th>Sampai di mana</th></tr></thead><tbody>${d.map(r => `<tr><td data-label="Nomor"><a href="#/f/${r.id}">${esc(r.nomor || '(draf)')}</a></td><td data-label="Unit">${esc(r.unit?.nama)}</td>${pem ? `<td data-label="Pemohon">${esc(r.pemohon?.nama)}</td>` : ''}<td data-label="Keperluan">${esc(r.keperluan)}</td><td data-label="Sampai di mana"><div>${statusFormulir(r, progres)}</div></td></tr>`).join('')}</tbody></table>`;
   isi.innerHTML = `${judulHalaman('Beranda')}${ambilNotis()}
     <p class="kecil">Selamat datang, <b>${esc(S.saya.nama)}</b> · ${esc(S.saya.unit?.nama || 'Unit belum diisi')}${S.sebagai ? ` · sedang mencoba sebagai <b>${esc(NAMA_PERAN[S.sebagai])}</b>` : ''}</p>
     ${belumAjukan.length ? `<section class="kartu peringatan"><div class="kartu-judul"><h3>Draf belum diajukan (${belumAjukan.length})</h3></div>
       <p class="kecil">Formulir di bawah ini <b>belum masuk</b> ke alur paraf. Buka, periksa, lalu tekan <b>Ajukan</b>.</p>
       <ul class="daftar-draf">${belumAjukan.map(r => `<li><a href="#/f/${r.id}">${esc(r.nomor || 'Draf tanpa nomor')}</a> · ${esc(r.keperluan || '(keperluan belum diisi)')} ${label(r.status)} <a class="tombol kecil-tombol" href="#/f/${r.id}">Buka & ajukan</a></li>`).join('')}</ul></section>` : ''}
-    <section class="kartu sorot"><div class="kartu-judul"><h3>Menunggu tindakan saya</h3><span class="angka-besar">${jumlahTugas}</span></div>
-    ${jumlahTugas ? `<table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Uraian</th><th>Yang perlu dilakukan</th></tr></thead><tbody>
-      ${antrean.map(r => `<tr><td data-label="Nomor"><a href="#/f/${r.id}">${esc(r.nomor)}</a></td><td data-label="Uraian">${esc(r.keperluan)}</td><td data-label="Tindakan"><span class="label kuning">${r.status === 'ditahan' ? 'Ditahan: lanjutkan bila anggaran tersedia' : 'Paraf sebagai ' + esc(NAMA_PERAN[PERAN_STATUS[r.status]] || '')}</span></td></tr>`).join('')}
-      ${antreanPaket.map(p => `<tr><td data-label="Nomor"><a href="#/p/${p.id}">${esc(p.nomor_paket)}</a></td><td data-label="Uraian">${esc(p.nama_paket)} · ${rp(p.nilai_perkiraan)}</td><td data-label="Tindakan"><span class="label kuning">${esc(p.tugas)}</span></td></tr>`).join('')}
-      </tbody></table>` : '<p class="kecil">Tidak ada. Semua beres.</p>'}</section>
+    ${notifikasi}${pejabat() || daftar.length ? daftarKerja(daftar) : ''}
     <section class="kartu"><div class="kartu-judul"><h3>Formulir saya</h3><a class="tombol" href="#/baru">+ Formulir baru</a></div>
-    ${milik.length ? `<table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Unit</th><th>Keperluan</th><th>Status</th></tr></thead><tbody>${milik.map(r => barisF(r)).join('')}</tbody></table>` : '<p class="kecil">Belum ada formulir.</p>'}</section>
-    ${paket.length ? `<section class="kartu"><div class="kartu-judul"><h3>Paket pengadaan berjalan</h3></div><table class="tabel-kartu"><thead><tr><th>Nomor paket</th><th>Nama</th><th class="angka">Nilai</th><th>Status</th></tr></thead><tbody>${paket.map(p => `<tr><td data-label="Nomor"><a href="#/p/${p.id}">${esc(p.nomor_paket)}</a></td><td data-label="Nama">${esc(p.nama_paket)}</td><td class="angka" data-label="Nilai">${rp(p.nilai_perkiraan)}</td><td data-label="Status">${label(p.status)}</td></tr>`).join('')}</tbody></table></section>` : ''}
-    ${semua.length ? `<section class="kartu"><div class="kartu-judul"><h3>Formulir terbaru (semua unit)</h3></div><table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Unit</th><th>Pemohon</th><th>Keperluan</th><th>Status</th></tr></thead><tbody>${semua.map(r => barisF(r, true)).join('')}</tbody></table></section>` : ''}`;
+    ${milik.length ? tabelF(milik) : '<p class="kecil">Belum ada formulir.</p>'}</section>
+    ${semua.length ? `<details class="kartu lipat"><summary><b>Formulir terbaru dari semua unit</b> <span class="kecil">(${semua.length})</span></summary>${tabelF(semua, true)}</details>` : ''}`;
+  pasangPemberitahuan();
+}
+
+// ---------- pemantauan (masukan No. 59) ----------
+const ALUR = [['Persetujuan', [['PJ Gudang', ['paraf_pj_gudang']], ['Pengurus Barang', ['paraf_pengurus_barang']], ['Perencana', ['paraf_perencana', 'ditahan']], ['Harga dari PP', ['pp_harga']], ['Atasan unit', ['paraf_atasan_unit']], ['PPTK', ['paraf_pptk']], ['Ka TU', ['paraf_ka_tu']], ['KPA', ['paraf_kapus']]]],
+  ['Pengadaan', [['Disiapkan PPK', ['ppk_baru', 'ppk_putus', 'ppk_kembali']], ['Survei PP', ['pp_survei']], ['Persetujuan ulang', ['ulang_perencana', 'ulang_pemohon', 'ulang_pptk', 'ulang_kapus']], ['Reviu PP', ['pp_reviu']], ['Pembuatan pesanan', ['pesan']], ['Menunggu barang', ['barang']], ['Pemeriksaan & BAST', ['periksa', 'bast']], ['Administrasi akhir', ['bapp', 'bast_pb', 'kinerja']]]]];
+const pihak = d => d.kelompok === 'barang' ? 'penyedia' : d.peran[0];
+const namaPihak = p => p === 'penyedia' ? 'Penyedia (menunggu barang)' : p === 'kapus' ? 'KPA' : NAMA_PERAN[p] || p;
+async function halamanPantau() {
+  const isi = $('#isi'); isi.innerHTML = '<p>Memuat…</p>';
+  const r = await rpc('pantau_ringkas');
+  const rinci = r.rinci && ['ppk', 'kapus', 'pptk', 'ka_tu'].some(punya) ? await rpc('pantau_rinci') : null;
+  const hitung = kode => r.tahap.filter(t => kode.includes(t.kelompok)).reduce((a, t) => [a[0] + t.jumlah, a[1] + t.mandek], [0, 0]);
+  const kembali = hitung(['dikembalikan'])[0], paraf = r.tahap.filter(t => t.kelompok.startsWith('paraf_') || ['ditahan', 'dikembalikan', 'pp_harga'].includes(t.kelompok)).reduce((a, t) => a + t.jumlah, 0);
+  const puncak = Math.max(1, ...r.peran.map(p => p.jumlah)), el = rinci ? 'button type="button"' : 'div', tutup = rinci ? 'button' : 'div';
+  const simpul = ([nama, kode], i) => { const [n, m] = hitung(kode); return `<li class="${n ? '' : 'kosong'}"><${el} class="simpul" ${rinci ? `data-tahap="${kode.join(',')}" data-nama="${esc(nama)}" ${n ? '' : 'disabled'}` : ''}><span class="bulat">${n}</span><span class="nm">${esc(nama)}</span><span class="lewat">${m ? `⚠ ${m} lewat batas` : ''}</span></${tutup}></li>`; };
+  isi.innerHTML = `${judulHalaman('Pemantauan pengadaan', [['', 'Pemantauan']])}
+    <div class="ubin"><div><b>${r.total}</b><span>sedang berjalan</span></div><div><b>${paraf}</b><span>dalam persetujuan</span></div><div><b>${r.total - paraf}</b><span>dalam pengadaan</span></div><div class="${r.mandek ? 'awas' : ''}"><b>${r.mandek ? '⚠ ' : ''}${r.mandek}</b><span>lewat batas waktu</span></div></div>
+    ${kotak('Posisi saat ini', `${ALUR.map(([judul, d]) => `<h4>${judul}</h4><ol class="alur">${d.map(simpul).join('')}</ol>`).join('')}${kembali ? `<p class="kecil">${kembali} formulir dikembalikan dan menunggu diperbaiki pemohon.</p>` : ''}`)}
+    ${kotak('Sedang ditunggu dari siapa', r.peran.length ? `<div class="legenda"><span><i class="aman"></i>dalam batas waktu</span><span><i class="lewat"></i>lewat batas waktu</span></div>
+      <div class="batang">${r.peran.map(p => `<${el} class="baris-batang" ${rinci ? `data-pihak="${p.peran}"` : ''} title="${esc(namaPihak(p.peran))}: ${p.jumlah - p.mandek} dalam batas, ${p.mandek} lewat batas"><span class="nm">${esc(namaPihak(p.peran))}</span>
+        <span class="lajur">${p.jumlah - p.mandek ? `<i class="aman" style="width:${(p.jumlah - p.mandek) / puncak * 100}%"></i>` : ''}${p.mandek ? `<i class="lewat" style="width:${p.mandek / puncak * 100}%"></i>` : ''}</span><span class="nilai"><b>${p.jumlah}</b>${p.mandek ? ` <span class="kecil">(${p.mandek} lewat)</span>` : ''}</span></${tutup}>`).join('')}</div>` : '<p class="kecil">Tidak ada pekerjaan yang sedang berjalan.</p>')}
+    <p class="kecil">Lewat batas berarti sudah lebih dari ${r.batas} hari kerja di pihak yang sama. Untuk permintaan mendesak, batasnya 1 hari kerja. Untuk barang yang sudah dipesan, batasnya mengikuti tanggal batas pesanan. Permintaan yang ditahan karena anggaran tidak dihitung lewat batas.${rinci ? '' : ' Halaman ini hanya menampilkan jumlah.'}</p>
+    ${rinci ? '<div id="rincian"></div>' : ''}`;
+  if (!rinci) return;
+  const lama = Math.max(r.batas + 1, ...rinci.map(d => d.hari));
+  const gambar = (saring, judul) => {
+    const d = rinci.filter(saring);
+    $('#rincian').innerHTML = kotak(`${judul} <span class="kecil">(${new Set(d.map(x => x.jenis + x.id)).size})</span>`, `${judul !== 'Semua yang berjalan' ? '<p><button class="kedua kecil-tombol" id="semua">Tampilkan semua</button></p>' : '<p class="kecil">Yang paling lama ada di atas. Tekan angka atau batang di atas untuk menyaring daftar ini.</p>'}
+      ${d.length ? `<table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Uraian</th><th>Ditunggu dari</th><th>Lama</th><th class="angka">Nilai</th></tr></thead><tbody>${d.map(x => `<tr><td data-label="Nomor"><a href="#/${x.jenis === 'formulir' ? 'f' : 'p'}/${x.id}">${esc(x.nomor)}</a></td><td data-label="Uraian"><div>${esc(x.uraian)}${tandaMendesak(x.mendesak)}<div class="kecil">${esc(x.unit)}</div></div></td>
+        <td data-label="Ditunggu dari"><div>${esc(namaPihak(pihak(x)))}<div class="kecil">${esc(x.tugas)}</div></div></td><td data-label="Lama"><div class="lama">${tandaHari(x)}${x.kelompok === 'barang' ? '' : `<span class="lajur"><i class="${x.mandek ? 'lewat' : 'aman'}" style="width:${Math.max(3, x.hari / lama * 100)}%"></i></span>`}</div></td><td class="angka" data-label="Nilai">${rp(x.nilai)}</td></tr>`).join('')}</tbody></table>` : '<p class="kecil">Tidak ada.</p>'}`);
+    if ($('#semua')) $('#semua').onclick = () => gambar(() => true, 'Semua yang berjalan');
+  };
+  gambar(() => true, 'Semua yang berjalan');
+  const pilih = (saring, judul) => { gambar(saring, judul); $('#rincian').scrollIntoView({ behavior: 'smooth' }); };
+  // Satu paket dihitung sekali per tahap, jadi saringannya memakai langkah paling awal seperti di basis data
+  const awal = new Map(); [...rinci].sort((a, b) => a.urut - b.urut || b.mandek - a.mandek).forEach(d => { if (!awal.has(d.jenis + d.id)) awal.set(d.jenis + d.id, d); });
+  isi.querySelectorAll('[data-tahap]').forEach(b => b.onclick = () => { const k = b.dataset.tahap.split(','); pilih(d => awal.get(d.jenis + d.id) === d && k.includes(d.kelompok), b.dataset.nama); });
+  isi.querySelectorAll('[data-pihak]').forEach(b => b.onclick = () => pilih(d => pihak(d) === b.dataset.pihak, 'Ditunggu dari ' + namaPihak(b.dataset.pihak)));
 }
 
 // ---------- formulir baru / ubah draf ----------
@@ -358,9 +476,14 @@ async function editorFormulir(f, pulih) {
     <label>Tahun anggaran<input id="tahun" type="number" value="${esc(nilai.tahun)}"></label>
     <label>Kegiatan (boleh kosong)<input id="kegiatan" value="${esc(nilai.kegiatan)}" placeholder="mis. Monitoring dan evaluasi UKS"></label>
     <label class="penuh">Keperluan (uraian singkat) <span class="wajib">*</span><textarea id="keperluan" placeholder="mis. Pemenuhan kebutuhan ATK ruang TU triwulan I">${esc(nilai.keperluan)}</textarea></label>
+    <div class="penuh"><label class="centang"><input type="checkbox" id="mendesak" ${nilai.mendesak ? 'checked' : ''}> Permintaan mendesak</label>
+     <span class="kecil">Centang hanya bila tidak bisa menunggu penggabungan mingguan. Sifat mendesak disahkan Ka TU. Paraf tetap lengkap; tandanya terlihat oleh semua pemaraf, PPK, dan PP.</span>
+     <label id="wadah-mendesak" ${nilai.mendesak ? '' : 'hidden'}>Alasan mendesak <span class="wajib">*</span><textarea id="alasan-mendesak" maxlength="1000" placeholder="mis. Stok habis 2 Januari 2027, pelayanan UGD terhenti bila barang belum datang">${esc(nilai.alasan_mendesak)}</textarea></label></div>
    </div></section>
    <section class="kartu"><div class="kartu-judul"><h3>2. Daftar barang/jasa</h3></div>
    <p class="kecil">Ketik minimal 2 huruf untuk mencari di daftar barang gudang. Bila dipilih dari daftar, satuan, harga gudang, stok, dan gudang tujuan terisi otomatis (harga tetap boleh diubah). Bila tidak ada, ketik nama barang baru dan pilih gudang tujuan sendiri. Harga yang diisi adalah harga <b>sudah termasuk pajak</b>. Untuk barang modal/aset (mis. AC, meja, alat kesehatan), centang "Usulan barang modal/aset"; keputusan akhir ada di Pengurus Barang.</p>
+   <label class="centang"><input type="checkbox" id="tanpa-harga" ${nilai.tanpa_harga ? 'checked' : ''}> Perbaikan atau pemeliharaan yang harganya belum diketahui</label>
+   <span class="kecil">Kolom harga boleh dikosongkan. Jelaskan kerusakan atau pekerjaannya di kolom spesifikasi; Pejabat Pengadaan akan meminta harga penawaran, lalu formulir kembali ke Perencana.</span>
    <div id="daftar-item"></div>
    <button class="kedua" id="tambah">+ Tambah barang</button>
    <span class="excel-wadah"><button class="kedua" id="unduh-format">Unduh format Excel</button> <label class="tombol kedua" for="unggah-excel">Unggah Excel</label><input type="file" id="unggah-excel" accept=".xlsx,.xls,.csv" hidden></span>
@@ -377,6 +500,9 @@ async function editorFormulir(f, pulih) {
     $('#info-klaster').textContent = u ? 'Klaster otomatis: ' + NAMA_KLASTER_PENDEK(u.klaster) : '';
   };
   $('#unit').onchange = infoKlaster; infoKlaster();
+  const aturHarga = () => document.body.classList.toggle('tanpa-harga', !!$('#tanpa-harga')?.checked);
+  $('#tanpa-harga').onchange = aturHarga; aturHarga();
+  $('#mendesak').onchange = () => { $('#wadah-mendesak').hidden = !$('#mendesak').checked; };
   const KATEGORI_GUDANG = { farmasi: 'medis', alkes: 'medis', lab: 'medis', non_alkes: 'non_medis', dapur: 'non_medis' };
   const aturGudang = g => { $('#gudang').value = g; if (KATEGORI_GUDANG[g]) $('#kategori').value = KATEGORI_GUDANG[g]; };
   $('#gudang').onchange = () => aturGudang($('#gudang').value);
@@ -394,7 +520,7 @@ async function editorFormulir(f, pulih) {
       <label class="spek-wadah">Spesifikasi<input class="spek" value="${esc(it.spesifikasi)}" placeholder="mis. ukuran folio, 70 gsm, warna putih, isi 500 lembar/rim, merek setara"></label>
       <label>Jumlah <span class="wajib">*</span><input class="jml" type="number" min="0" step="any" value="${esc(it.jumlah_diminta)}"></label>
       <label>Satuan <span class="wajib">*</span><input class="satuan" value="${esc(it.satuan)}" placeholder="rim/box/pcs"></label>
-      <label>Harga satuan (Rp, sudah termasuk pajak) <span class="wajib">*</span><input class="harga" type="number" min="0" step="any" value="${esc(it.harga_satuan)}"><span class="kecil sumber-harga"></span></label>
+      <label>Harga satuan (Rp, sudah termasuk pajak) <span class="wajib wajib-harga">*</span><input class="harga" type="number" min="0" step="any" value="${esc(Number(it.harga_satuan) ? it.harga_satuan : '')}"><span class="kecil sumber-harga"></span></label>
       <label>Stok gudang (bila tahu)<input class="stok" type="number" step="any" value="${esc(it.stok_gudang)}"><span class="kecil sumber-stok"></span></label>
       <label class="ket-wadah">Keterangan<input class="ket" value="${esc(it.keterangan)}" placeholder="boleh kosong; jangan tulis data pasien"></label>
       <label class="centang modal-wadah"><input type="checkbox" class="usul-modal" ${it.usulan_modal ? 'checked' : ''}> Usulan barang modal/aset <span class="kecil">(diputuskan Pengurus Barang)</span></label>
@@ -438,7 +564,8 @@ async function editorFormulir(f, pulih) {
   const kumpulkan = () => ({
     kepala: { unit_id: $('#unit').value || null, tahun: +$('#tahun').value, gudang: $('#gudang').value || null,
       jenis_rutin: $('#rutin').value, jenis_kategori: $('#kategori').value,
-      kegiatan: $('#kegiatan').value, keperluan: $('#keperluan').value },
+      kegiatan: $('#kegiatan').value, keperluan: $('#keperluan').value,
+      tanpa_harga: $('#tanpa-harga').checked, mendesak: $('#mendesak').checked, alasan_mendesak: $('#mendesak').checked ? $('#alasan-mendesak').value.trim() || null : null },
     baris: [...wadah.querySelectorAll('.baris-barang')].map((d, i) => ({ id: d.dataset.id || undefined, urut: i + 1,
       barang_id: d.dataset.barang || null, gudang_barang: d.dataset.gudang || '', nama: d.querySelector('.nama').value.trim(), spesifikasi: d.querySelector('.spek').value || null,
       jumlah_diminta: d.querySelector('.jml').value === '' ? null : +d.querySelector('.jml').value, satuan: d.querySelector('.satuan').value.trim(),
@@ -502,7 +629,7 @@ async function editorFormulir(f, pulih) {
       const d = wadah.lastElementChild;
       if (m && b.harga == null && m.harga_satuan != null) d.querySelector('.sumber-harga').textContent = 'dari harga gudang';
       if (m && m.stok != null && m.stok_per) d.querySelector('.sumber-stok').textContent = 'menurut sheet gudang per ' + tgl(m.stok_per);
-      const kurang = [!(b.jumlah > 0) && 'jumlah', !(b.satuan || (m && m.satuan)) && 'satuan', !(b.harga > 0 || (m && m.harga_satuan > 0)) && 'harga'].filter(Boolean);
+      const kurang = [!(b.jumlah > 0) && 'jumlah', !(b.satuan || (m && m.satuan)) && 'satuan', !$('#tanpa-harga').checked && !(b.harga > 0 || (m && m.harga_satuan > 0)) && 'harga'].filter(Boolean);
       if (kurang.length) catatan = (catatan ? catatan + ' ' : '') + 'Lengkapi: ' + kurang.join(', ') + '.';
       if (catatan) { kuning++; d.classList.add('tanda-kuning'); d.insertAdjacentHTML('beforeend', `<div class="catatan-kuning">${esc(catatan)}</div>`);
         d.querySelector('.nama').addEventListener('input', () => { d.classList.remove('tanda-kuning'); d.querySelector('.catatan-kuning')?.remove(); }, { once: true }); }
@@ -512,12 +639,13 @@ async function editorFormulir(f, pulih) {
   };
   const simpan = async (lanjutAjukan) => {
     const { kepala, baris: semuaBaris } = kumpulkan();
-    const baris = semuaBaris.filter(b => b.nama).map(({ gudang_barang, ...b }) => b);
+    const baris = semuaBaris.filter(b => b.nama).map(({ gudang_barang, ...b }) => ({ ...b, harga_satuan: b.harga_satuan ?? (kepala.tanpa_harga ? 0 : null) }));
     if (!kepala.unit_id) return pesan('Pilih unit/ruangan dulu.', true);
     if (!kepala.keperluan.trim()) return pesan('Isi keperluan (uraian singkat) dulu.', true);
+    if (lanjutAjukan && kepala.mendesak && !kepala.alasan_mendesak) { $('#alasan-mendesak').focus(); return pesan('Tulis alasan mendesak, atau hapus centangnya.', true); }
     if (!baris.length) return pesan('Isi minimal satu barang/jasa.', true);
-    const kurang = baris.find(b => !(b.jumlah_diminta > 0) || !b.satuan || !(b.harga_satuan > 0));
-    if (kurang) return pesan(`Barang "${kurang.nama}": jumlah, satuan, dan harga satuan wajib diisi.`, true);
+    const kurang = baris.find(b => !(b.jumlah_diminta > 0) || !b.satuan || !(b.harga_satuan > 0 || (kepala.tanpa_harga && b.harga_satuan === 0)));
+    if (kurang) return pesan(`Barang "${kurang.nama}": jumlah, satuan, dan harga satuan wajib diisi.${kepala.tanpa_harga ? '' : ' Untuk perbaikan atau pemeliharaan yang harganya belum diketahui, centang pilihan di atas daftar barang.'}`, true);
     if (lanjutAjukan && !kepala.gudang) return pesan('Gudang tujuan belum terisi. Pilih barang dari daftar gudang, atau pilih gudang tujuan secara manual.', true);
     document.querySelectorAll('.aksi-bawah button').forEach(b => b.disabled = true);
     let id = f && f.id;
@@ -552,23 +680,23 @@ async function editorFormulir(f, pulih) {
 
 // ---------- jejak langkah formulir ----------
 const NAMA_LANGKAH = { draf: 'Pemohon', menunggu_pj_gudang: 'PJ Gudang', menunggu_pengurus_barang: 'Pengurus Barang', menunggu_perencana: 'Perencana',
-  menunggu_atasan_unit: 'Atasan unit/PJ Klaster', menunggu_pptk: 'PPTK', menunggu_ka_tu: 'Ka TU', menunggu_kapus: 'Kapus', disetujui: 'Selesai' };
+  menunggu_atasan_unit: 'Atasan unit/PJ Klaster', menunggu_pptk: 'PPTK', menunggu_ka_tu: 'Ka TU', menunggu_kapus: 'Kapus', disetujui: 'Pengajuan disetujui' };
 function jejakFormulir(f, log) {
   const urut = ['draf', 'menunggu_pj_gudang', ...(f.perlu_pengurus_barang ? ['menunggu_pengurus_barang'] : []), 'menunggu_perencana',
     'menunggu_atasan_unit', 'menunggu_pptk', 'menunggu_ka_tu', 'menunggu_kapus', 'disetujui'];
-  const kini = f.status === 'dikembalikan' ? 0 : f.status === 'ditahan' ? urut.indexOf('menunggu_perencana') : urut.indexOf(f.status);
+  const kini = f.status === 'disetujui' ? urut.length : f.status === 'dikembalikan' ? 0 : f.status === 'ditahan' ? urut.indexOf('menunggu_perencana') : urut.indexOf(f.status);
   const terakhir = {}; log.filter(l => l.versi === f.versi).forEach(l => terakhir[l.langkah] = l);
   const tglPendek = d => d ? new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' }) : '';
   const langkah = urut.map((s, i) => {
     const l = terakhir[s];
     let ket = '';
-    if (s === 'disetujui') ket = f.status === 'disetujui' ? 'disetujui' : '';
+    if (s === 'disetujui') ket = '';
     else if (i < kini && l) ket = l.tindakan === 'dilewati' ? 'dilewati' : (s === 'draf' ? 'diajukan ' : 'sudah paraf ') + tglPendek(l.waktu);
-    else if (i === kini && f.status === 'ditahan') ket = 'ditahan, menunggu anggaran';
+    else if (i === kini && f.status === 'ditahan') ket = f.harga_diminta_pada ? 'menunggu harga dari PP' : 'ditahan, menunggu anggaran';
     else if (i === kini) ket = s === 'draf' ? (f.status === 'dikembalikan' ? 'dikembalikan, perlu diajukan ulang' : 'belum diajukan') : 'menunggu paraf';
     return { nm: NAMA_LANGKAH[s], ket, siapa: l?.pegawai?.nama };
   });
-  return { html: jejakHtml(langkah, kini, f.status === 'batal'), kini: urut[kini] };
+  return { html: jejakHtml(langkah, kini, f.status === 'batal') };
 }
 
 // ---------- detail formulir & tombol alur ----------
@@ -578,12 +706,17 @@ async function detailFormulir(id) {
   if (!f) { isi.innerHTML = judulHalaman('Formulir') + '<p>Formulir tidak ditemukan atau Anda tidak berhak melihatnya.</p>'; return; }
   const ubah = new URLSearchParams(location.hash.split('?')[1] || '').get('ubah');
   if (ubah && f.pemohon_id === S.saya.id && ['draf', 'dikembalikan'].includes(f.status)) return editorFormulir(f);
-  const [item, log, paket, surat, antrean] = await Promise.all([
+  const [item, log, progres, surat, antrean] = await Promise.all([
     q(sb.from('formulir_item').select('*, mata_anggaran(kode,pekerjaan,no_rba)').eq('formulir_id', id).order('urut')),
     q(sb.from('paraf_log').select('*, pegawai(nama)').eq('formulir_id', id).is('paket_id', null).order('id')),
-    q(sb.from('paket').select('id,nomor_paket,nama_paket,status,nilai_perkiraan').eq('formulir_id', id).order('nomor_paket')),
+    ambilProgres([id]),
     q(sb.from('surat').select('id,jenis,nomor,tanggal,status,sumber,ttd_basah_pada,batas_ttd_basah').eq('formulir_id', id).order('nomor_urut')),
     rpc('antrean_formulir_saya')]);
+  const daftarUlang = f.status === 'disetujui' ? await rpc('lihat_ulang', { p_formulir: id }) : [];
+  // Barang yang paketnya digabung atau dipecah sudah diikuti basis data sampai paketnya sekarang
+  const paketJalan = progres.filter(p => p.paket_id && p.status !== 'batal').sort((a, b) => a.nomor_paket.localeCompare(b.nomor_paket));
+  const tahap = pejabat() ? await ambilTahap(paketJalan.map(p => p.paket_id)) : new Map();
+  const labelF = f.status === 'ditahan' && f.harga_diminta_pada ? '<span class="label kuning">Menunggu harga dari PP</span>' : f.status === 'disetujui' && paketJalan.length ? `<span class="label ${paketJalan.every(p => p.status === 'selesai') ? 'hijau">Pengadaan selesai' : 'kuning">Dalam pengadaan'}</span>` : label(f.status);
   const peranLangkah = PERAN_STATUS[f.status];
   const giliran = antrean.some(a => a.id === id) && punya(peranLangkah);
   const pemohonBisa = f.pemohon_id === S.saya.id && ['draf', 'dikembalikan'].includes(f.status);
@@ -596,8 +729,10 @@ async function detailFormulir(id) {
   let kalimat = '';
   if (f.status === 'draf') kalimat = 'Formulir ini masih <b>draf</b> dan <b>belum diajukan</b>.';
   else if (f.status === 'dikembalikan') kalimat = 'Formulir ini <b>dikembalikan</b> ke pemohon dan perlu diajukan ulang.';
-  else if (f.status === 'disetujui') kalimat = 'Formulir ini sudah <b>disetujui Kepala Puskesmas</b>.';
+  else if (f.status === 'disetujui') kalimat = 'Formulir ini sudah <b>disetujui Kepala Puskesmas</b>' + (!paketJalan.length ? '.'
+    : paketJalan.every(p => p.status === 'selesai') ? ' dan pengadaannya sudah selesai.' : ' dan sekarang masuk proses pengadaan.');
   else if (f.status === 'batal') kalimat = 'Formulir ini <b>dibatalkan</b>.';
+  else if (f.status === 'ditahan' && f.harga_diminta_pada) kalimat = `Formulir ini <b>menunggu harga penawaran dari Pejabat Pengadaan</b> sejak ${waktu(f.harga_diminta_pada)}. Setelah harganya terisi, formulir kembali ke Perencana.`;
   else if (f.status === 'ditahan') kalimat = `Formulir ini <b>ditahan Perencana</b> sejak ${waktu(f.ditahan_pada)} karena menunggu ketersediaan anggaran. Alasan: ${esc(f.alasan_tahan)}`;
   else kalimat = `Sekarang <b>menunggu paraf ${esc(NAMA_LANGKAH[f.status])}</b>.`;
   const ajakan = giliran ? `<div class="ajakan">Ini giliran Anda sebagai <b>${esc(NAMA_PERAN[peranLangkah])}</b>. Periksa isi di bawah, lalu ${peranLangkah === 'kapus' ? 'setujui' : 'paraf'} di bagian akhir halaman. <a class="tombol kecil-tombol" href="javascript:void(0)" id="ke-aksi">Ke kotak tindakan ↓</a></div>`
@@ -625,13 +760,17 @@ async function detailFormulir(id) {
       : giliran && peranLangkah === 'atasan_unit' ? `<label>Jumlah disetujui <input class="ubah-jml" data-item="${i.id}" type="number" step="any" value="${esc(i.jumlah_disetujui)}" style="max-width:140px"></label>` : '';
     return `<tr class="baris-utama"><td data-label="No">${n + 1}</td><td data-label="Barang"><b>${esc(i.nama)}</b>${i.spesifikasi ? `<div class="kecil">${esc(i.spesifikasi)}</div>` : ''}
         ${info.length || kontrol ? `<div class="info-barang kecil">${info.join(' · ')}</div>${kontrol ? `<div class="kontrol-barang">${kontrol}</div>` : ''}` : ''}</td>
-      <td class="angka" data-label="Jumlah">${jumlahTeks(i)}</td><td class="angka" data-label="Harga satuan">${rp(i.harga_satuan)}</td>
+      <td class="angka" data-label="Jumlah">${jumlahTeks(i)}</td><td class="angka" data-label="Harga satuan">${Number(i.harga_satuan) ? rp(i.harga_satuan) : '<span class="kecil">menunggu penawaran</span>'}</td>
       <td class="angka" data-label="Jumlah (Rp)">${rp((i.jumlah_disetujui ?? i.jumlah_diminta) * i.harga_satuan)}</td></tr>`;
   }).join('');
   const namaKlaster = f.klaster ? NAMA_KLASTER[f.klaster] : (f.program || '').startsWith('Pustu') ? 'Pustu' : '-';
-  isi.innerHTML = `${judulHalaman('Formulir ' + esc(f.nomor || '(draf)'), [['', 'Formulir ' + (f.nomor || '(draf)')]], label(f.status))}
+  isi.innerHTML = `${judulHalaman('Formulir ' + esc(f.nomor || '(draf)'), [['', 'Formulir ' + (f.nomor || '(draf)')]], labelF + tandaMendesak(mendesakSah(f)))}
    ${ambilNotis()}
-   <section class="kartu pita"><p class="kalimat-status">${kalimat}</p>${jj.html}${ajakan}</section>
+   <section class="kartu pita"><p class="kalimat-status">${kalimat}</p>${f.mendesak ? alasanMendesak(f) : ''}${jj.html}${ajakan}</section>
+   <div id="ulang"></div>
+   ${paketJalan.length ? kotak('Proses pengadaan', (paketJalan.length > 1 ? `<p class="kecil">Permintaan ini diproses dalam ${paketJalan.length} paket, jadi kemajuannya bisa berbeda.</p>` : '') + paketJalan.map(p => { const t = tahap.get(p.paket_id); return `<div class="paket-jalan">
+     <p><b>${esc(posisiPaket(p))}</b>${lamaPaket(p) ? ` <span class="${p.mandek ? 'teks-merah' : 'kecil'}">${esc(lamaPaket(p))}</span>` : ''}<br><span class="kecil">${esc(p.nomor_paket)} · ${esc(p.barang)}</span></p>${jejakJalan(p)}
+     ${t?.tugas.length ? `<div class="langkah-berikut"><b>Langkah berikutnya</b>${tugasHtml(t)}</div>` : ''}${pejabat() ? `<a class="tombol kecil-tombol" href="#/p/${p.paket_id}">Buka paket</a>` : ''}</div>`; }).join('')) : ''}
    ${f.status === 'dikembalikan' && f.catatan_pengembalian ? `<div class="kartu peringatan"><b>Catatan pengembalian:</b> ${esc(f.catatan_pengembalian)}</div>` : ''}
    ${kotak('Data permintaan', `<dl class="data">
      <div><dt>Unit/ruangan</dt><dd>${esc(f.program || f.unit?.nama)}</dd></div><div><dt>Klaster</dt><dd>${esc(namaKlaster)}</dd></div>
@@ -643,12 +782,14 @@ async function detailFormulir(id) {
      ${f.catatan_keberatan_pptk ? `<div class="penuh"><dt>Catatan keberatan PPTK</dt><dd>${esc(f.catatan_keberatan_pptk)}</dd></div>` : ''}</dl>`)}
    ${kotak(`Daftar barang/jasa <span class="kecil">(${item.length} barang)</span>`, `<table class="tabel-barang"><thead><tr><th>No</th><th>Barang/jasa & spesifikasi</th><th class="angka">Jumlah</th><th class="angka">Harga satuan<br><span class="kecil">(termasuk pajak)</span></th><th class="angka">Jumlah (Rp)</th></tr></thead>
      <tbody>${barisBarang}</tbody><tfoot><tr class="baris-total"><td colspan="4" class="angka">Total</td><td class="angka">${rp(total)}</td></tr></tfoot></table>`)}
-   ${paket.length ? kotak('Paket pengadaan', `<p class="kecil">Barang dengan mata anggaran yang sama digabung menjadi satu paket. Klik nomor paket untuk tahap berikutnya.</p><table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Nama paket</th><th class="angka">Nilai</th><th>Status</th></tr></thead><tbody>${paket.map(p => `<tr><td data-label="Nomor"><a href="#/p/${p.id}">${esc(p.nomor_paket)}</a></td><td data-label="Nama">${esc(p.nama_paket)}</td><td class="angka" data-label="Nilai">${rp(p.nilai_perkiraan)}</td><td data-label="Status">${label(p.status)}</td></tr>`).join('')}</tbody></table>`) : ''}
    ${surat.length ? kotak('Surat', tabelSurat(surat)) : ''}
-   <div id="aksi"></div>
+   <div id="survei"></div><div id="anggaran"></div><div id="aksi-lain"></div><div id="aksi"></div>
    <details class="kartu lipat"><summary><b>Riwayat</b> <span class="kecil">(${log.length} catatan)</span></summary>${log.length ? riwayat(log) : '<p class="kecil">Belum ada.</p>'}</details>`;
   if ($('#ke-aksi')) $('#ke-aksi').onclick = () => $('#aksi').scrollIntoView({ behavior: 'smooth' });
   const aksi = $('#aksi'); const ulang = () => detailFormulir(id);
+  pasangCatatTtd(ulang);
+  await gambarUlang($('#ulang'), daftarUlang, ulang);
+  await bagianTambahanFormulir({ f, item, giliran, peranLangkah, ulang });
   if (pemohonBisa) {
     aksi.innerHTML = kotak('Tindakan Anda sebagai Pemohon', `
       <label>Alasan bila ada barang di luar rencana kebutuhan (boleh kosong)<textarea id="alasan">${esc(f.alasan_di_luar_rencana)}</textarea></label>
@@ -666,10 +807,11 @@ async function detailFormulir(id) {
     return;
   }
   if (f.status === 'ditahan' && punya('perencana')) {
-    aksi.innerHTML = kotak('Tindakan Anda sebagai Perencana', `<p>Formulir ditahan sejak ${waktu(f.ditahan_pada)}. Alasan: ${esc(f.alasan_tahan)}</p>
+    aksi.innerHTML = kotak('Tindakan Anda sebagai Perencana', `${f.harga_diminta_pada ? '<p>Harga penawaran sedang diisi PP. Bila formulir dilanjutkan sekarang, permintaan harga ke PP dibatalkan.</p>' : ''}<p>Formulir ditahan sejak ${waktu(f.ditahan_pada)}. Alasan: ${esc(f.alasan_tahan)}</p>
       <label>Catatan (boleh kosong)<textarea id="cat-lanjut" placeholder="mis. anggaran sudah tersedia setelah pergeseran"></textarea></label>
       <button id="lanjutkan" class="besar">Lanjutkan proses</button>`, 'Perencana');
-    aksi.firstElementChild.classList.add('sorot');
+    if (!f.harga_diminta_pada) aksi.firstElementChild.classList.add('sorot');
+    if (f.tanpa_harga && !f.harga_diminta_pada && item.some(i => !Number(i.harga_satuan))) pasangMintaHarga(id, $('#lanjutkan'), ulang);
     $('#lanjutkan').onclick = async () => { await rpc('perencana_lanjutkan', { p_id: id, p_catatan: $('#cat-lanjut').value.trim() || null }); setNotis('Formulir dilanjutkan dan kembali menunggu paraf Perencana.'); ulang(); };
     return;
   }
@@ -678,10 +820,8 @@ async function detailFormulir(id) {
   if (peranLangkah === 'pj_gudang') tambahan = `<p class="kecil">Isi <b>stok akhir gudang</b> untuk setiap barang pada daftar di atas (isi 0 bila tidak ada stok). Wajib sebelum paraf.${item.some(i => i.usulan_modal) ? ' Ada barang yang diusulkan sebagai <b>barang modal</b>, jadi formulir otomatis diteruskan ke Pengurus Barang.' : ''}</p><label class="centang"><input type="checkbox" id="perlu-pb" ${f.perlu_pengurus_barang ? 'checked' : ''}> Ragu modal/non-modal: teruskan ke Pengurus Barang</label>`;
   if (peranLangkah === 'pengurus_barang') tambahan = `<p class="kecil">Tetapkan modal/non-modal untuk setiap barang pada daftar barang di atas.</p>`;
   if (peranLangkah === 'perencana') {
-    const dipakai = [...new Set(item.map(i => i.mata_anggaran_id).filter(Boolean))];
-    tambahan = `<p class="kecil">Pilih mata anggaran untuk setiap barang pada daftar barang di atas. Barang dengan mata anggaran sama akan menjadi satu paket.</p>
-      <div id="no-rba">${mataAnggaran.filter(m => dipakai.includes(m.id)).map(m => `<label>Nomor RBA untuk ${esc(m.pekerjaan)} ${Number(m.pagu) > 0 ? `<span class="kecil">(pagu ${rp(m.pagu)})</span>` : '<span class="label kuning">pagu belum diisi</span>'}
-        <input data-ma="${m.id}" value="${esc(m.no_rba)}" placeholder="isi nomor RBA"></label>`).join('')}</div>`;
+    const belumHarga = item.some(i => !Number(i.harga_satuan));
+    tambahan = (belumHarga ? '<div class="notis kuning"><b>Harga belum ada.</b> Formulir ini diajukan untuk perbaikan atau pemeliharaan tanpa harga. Kirim dulu ke PP untuk diisi harga penawarannya.</div>' : '') + `<p class="kecil">Pilih mata anggaran untuk setiap barang pada daftar barang di atas. Barang dengan mata anggaran sama akan menjadi satu paket. Nomor RBA terisi sendiri.</p>`;
   }
   if (peranLangkah === 'atasan_unit') tambahan = `<p class="kecil">Anda boleh mengurangi jumlah pada daftar barang di atas. Menambah jumlah akan mengembalikan formulir ke Perencana.</p>`;
   if (peranLangkah === 'pptk') tambahan = `<label>Catatan keberatan PPTK (bila ada)<textarea id="keberatan"></textarea></label>`;
@@ -695,6 +835,7 @@ async function detailFormulir(id) {
     <div id="wadah-kembalikan" class="kotak-kembalikan" hidden><label>Alasan pengembalian <span class="wajib">*</span><textarea id="alasan-kembali" placeholder="tulis apa yang perlu diperbaiki pemohon"></textarea></label>
     <button class="bahaya" id="kembalikan">Kirim pengembalian</button> <button class="kedua" id="tutup-kembalikan">Batal</button></div>`, NAMA_PERAN[peranLangkah]);
   aksi.firstElementChild.classList.add('sorot');
+  if (peranLangkah === 'perencana' && f.tanpa_harga && item.some(i => !Number(i.harga_satuan))) { pasangMintaHarga(id, $('#paraf'), ulang); $('#paraf').hidden = true; }
   $('#buka-kembalikan').onclick = () => { $('#wadah-kembalikan').hidden = false; $('#alasan-kembali').focus(); };
   $('#tutup-kembalikan').onclick = () => { $('#wadah-kembalikan').hidden = true; };
   if ($('#buka-tahan')) {
@@ -703,7 +844,6 @@ async function detailFormulir(id) {
     $('#tahan').onclick = async () => { const a = $('#alasan-tahan').value.trim(); if (!a) return pesan('Tulis alasan penahanan.', true); await rpc('perencana_tahan', { p_id: id, p_alasan: a }); setNotis('Formulir ditahan. Lanjutkan dari Beranda saat anggaran tersedia.', 'kuning'); ulang(); };
   }
   isi.querySelectorAll('input.stok-pj').forEach(inp => inp.onchange = async () => { if (inp.value === '') return; await rpc('pj_isi_stok', { p_item: inp.dataset.item, p_stok: +inp.value }); pesan('Stok tersimpan.'); });
-  aksi.querySelectorAll('[data-ma]').forEach(inp => inp.onchange = async () => { await q(sb.from('mata_anggaran').update({ no_rba: inp.value.trim() || null }).eq('id', inp.dataset.ma)); pesan('Nomor RBA tersimpan.'); });
   isi.querySelectorAll('select.ma').forEach(s => s.onchange = async () => { if (!s.value) return; await rpc('perencana_tetapkan_anggaran', { p_item: s.dataset.item, p_mata_anggaran: s.value }); pesan('Mata anggaran tersimpan.'); ulang(); });
   isi.querySelectorAll('select.modal').forEach(s => s.onchange = async () => { if (!s.value) return; await rpc('pengurus_tetapkan_modal', { p_item: s.dataset.item, p_modal: s.value === 'true' }); pesan('Tersimpan.'); });
   isi.querySelectorAll('input.ubah-jml').forEach(inp => inp.onchange = async () => {
@@ -723,175 +863,296 @@ function riwayat(log) {
   return `<ul class="riwayat">${log.map(l => `<li><span class="kecil">${waktu(l.waktu)}</span> <b>${esc(NAMA_TINDAKAN[l.tindakan] || l.tindakan)}</b>
     ${l.langkah && NAMA_STATUS[l.langkah] && l.tindakan !== 'ajukan' ? '· ' + esc(NAMA_STATUS[l.langkah].replace('Menunggu ', '')) : ''} · ${esc(l.pegawai?.nama)}${l.catatan ? `<br><span class="kecil">${esc(l.catatan)}</span>` : ''}</li>`).join('')}</ul>`;
 }
+// Tanda tangan basah: 5 hari kerja hanya pengingat; yang mengunci adalah syarat sebelum BAST (basis data)
+const bisaCatatTtd = () => punya('pengadministrasi') || punya('admin');
+const isianTtd = s => `<span class="isian-ttd"><input type="date" data-s="${s.id}" min="${s.tanggal}" max="${isoHariIni()}" aria-label="Tanggal tanda tangan basah ${esc(s.nomor)}"> <button class="kecil-tombol" data-catat="${s.id}" data-nomor="${esc(s.nomor)}">Catat</button></span>`;
+function pasangCatatTtd(ulang) {
+  document.querySelectorAll('#isi [data-catat]').forEach(b => b.onclick = async () => {
+    const isian = $(`[data-s="${b.dataset.catat}"]`), t = isian.value;
+    if (!t) return pesan('Isi tanggal tanda tangan.', true);
+    if (!isian.checkValidity()) return pesan('Tanggal tanda tangan harus antara tanggal surat dan hari ini.', true);
+    if (!confirm(`Catat surat ${b.dataset.nomor} sudah bertanda tangan basah pada ${tgl(t)}? Setelah dicatat, surat ini tidak bisa dibatalkan.`)) return;
+    b.disabled = true;
+    try { await rpc('catat_ttd_basah', { p_surat: b.dataset.catat, p_tanggal: t }); } catch (e) { b.disabled = false; return; }
+    pesan('Tercatat.'); ulang();
+  });
+}
 function tabelSurat(surat) {
   return `<div class="tabel-gulir"><table><tr><th>Jenis</th><th>Nomor</th><th>Tanggal</th><th>TTD basah</th><th></th></tr>${surat.map(s => `<tr><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${esc(s.nomor)}</td><td>${tgl(s.tanggal)}</td>
-    <td>${s.status === 'batal' ? '<span class="label merah">nomor batal</span>' : s.ttd_basah_pada ? '<span class="label hijau">sudah, ' + tgl(s.ttd_basah_pada) + '</span>' : `<span class="label ${new Date(s.batas_ttd_basah) < new Date() ? 'merah' : 'kuning'}">belum · batas ${tgl(s.batas_ttd_basah)}</span>`}</td>
+    <td>${s.status === 'batal' ? '<span class="label merah">nomor batal</span>' : s.ttd_basah_pada ? '<span class="label hijau">sudah, ' + tgl(s.ttd_basah_pada) + '</span>' : `<span class="label kuning">belum · ${s.batas_ttd_basah < isoHariIni() ? 'lewat target' : 'target'} ${tgl(s.batas_ttd_basah)}</span>${bisaCatatTtd() ? isianTtd(s) : ''}`}</td>
     <td>${s.sumber === 'luar' ? '<span class="kecil">dibuat di luar sistem</span>' : `<a class="tombol kecil-tombol" href="#/s/${s.id}">Lihat & cetak</a>`}</td></tr>`).join('')}</table></div>`;
 }
 
+// Isian yang sudah disimpan tampil sebagai ringkasan (masukan No. 50); formulirnya muncul lagi lewat tombol "Ubah".
+// Unsur berkelas "aksi-tetap" (misalnya Kirim ke PP) tidak ikut disembunyikan.
+function tampilTersimpan(wadah, ringkasan, jejak, ulang, judul = 'Sudah disimpan') {
+  const kartu = wadah.firstElementChild, form = document.createElement('div'); form.className = 'isian';
+  [...kartu.childNodes].forEach(x => { if (!(x.classList && (x.classList.contains('kartu-judul') || x.classList.contains('aksi-tetap')))) form.append(x); });
+  const r = document.createElement('div'); r.className = 'tersimpan';
+  r.innerHTML = `<p class="tanda-simpan">✓ ${esc(judul)}${jejak ? ` <span class="kecil">oleh ${esc(jejak.pegawai?.nama)}, ${waktu(jejak.waktu)}</span>` : ''}</p>${ringkasan}<button class="kedua kecil-tombol" data-ubah>Ubah</button>`;
+  const batal = document.createElement('button'); batal.className = 'kedua'; batal.textContent = 'Batal ubah'; batal.onclick = ulang; form.append(' ', batal);
+  kartu.querySelector('.kartu-judul').after(r, form); form.hidden = true;
+  $('[data-ubah]', r).onclick = () => { form.hidden = false; r.hidden = true; };
+}
+
+const bukaTautan = (u, teks) => /^https?:/i.test(u || '') ? `<a href="${esc(u)}" target="_blank" rel="noopener">${teks}</a>` : '';
 // ---------- paket: cek katalog → PPK → kirim ke PP → reviu ----------
 async function detailPaket(id) {
   const isi = $('#isi'); isi.innerHTML = '<p>Memuat…</p>';
-  const k = (await q(sb.from('paket').select('*, formulir(id,nomor), mata_anggaran(pekerjaan,kode_rekening,no_rba,pagu)').eq('id', id)))[0];
+  const k = (await q(sb.from('paket').select('*, formulir(id,nomor,alasan_mendesak,mendesak,mendesak_putusan,mendesak_pada,keperluan), mata_anggaran(kode,pekerjaan,kode_rekening,no_rba,pagu,tahun)').eq('id', id)))[0];
   if (!k) { isi.innerHTML = '<p>Paket tidak ditemukan.</p>'; return; }
+  // Pemohon memantau lewat halaman formulirnya; halaman paket memuat survei harga, HPS, dan penilaian
+  if (!pejabat()) { const u = await rpc('lihat_ulang', { p_paket: id }); location.replace('#/f/' + (u[0]?.item?.[0]?.formulir_id || k.formulir.id)); return; }
   // Nota Dinas dan Surat KPA tersimpan pada paket induk (pecahan) dan paket asal (gabungan)
   const induk = [id, k.induk_paket_id].filter(Boolean);
   const asal = await q(sb.from('paket').select('id').in('gabungan_ke', induk));
-  const [item, surat, log, spj, nilaiDokumen] = await Promise.all([
+  const [item, surat, log, spj, nilaiDokumen, daftarUlang, usulan] = await Promise.all([
     q(sb.from('formulir_item').select('*, formulir(nomor,unit(nama))').eq('paket_id', id).order('urut')),
     q(sb.from('surat').select('id,jenis,nomor,tanggal,status,sumber,ttd_basah_pada,batas_ttd_basah,kontrak_id').in('paket_id', [...induk, ...asal.map(a => a.id)]).order('nomor_urut')),
     q(sb.from('paraf_log').select('*, pegawai(nama)').eq('paket_id', id).order('id')),
-    rpc('checklist_pembayaran', { p_paket: id }), rpc('nilai_dokumen', { p_paket: id })]);
-  const bisaUbah = ['cek_katalog', 'persiapan', 'dikembalikan_ke_ppk'].includes(k.status);
+    rpc('checklist_pembayaran', { p_paket: id }), rpc('nilai_dokumen', { p_paket: id }), rpc('lihat_ulang', { p_paket: id }), rpc('usulan_harga', { p_paket: id }), ambilPpn()]);
+  // Selama persetujuan ulang berjalan, isian paket dikunci (dijaga juga di basis data)
+  const ulangJalan = daftarUlang.some(u => !['disetujui', 'dikembalikan_ppk'].includes(u.status));
+  const bisaUbah = ['cek_katalog', 'persiapan', 'dikembalikan_ke_ppk'].includes(k.status) && !ulangJalan;
   const pilih = (arr, v) => arr.map(([a, b]) => `<option value="${a}" ${a === (v ?? '') ? 'selected' : ''}>${esc(b)}</option>`).join('');
-  const tahap = ['cek_katalog', 'persiapan', 'dikirim_ke_pp', 'pemilihan', 'kontrak', 'diterima', 'selesai'];
-  const namaTahap = ['Cek katalog', 'Penilaian PPK', 'Reviu PP', 'Pesanan', 'Barang datang & BAST', 'BAPP', 'Selesai'];
-  let kini = k.status === 'dikembalikan_ke_ppk' ? 1 : k.status === 'cek_katalog' && k.hasil_cek_katalog ? 1 : tahap.indexOf(k.status);
+  const tahap = (await ambilTahap([id])).get(id);
+  // Satu giliran (masukan No. 48): paket di PPK, kecuali selama PPK meminta PP mengecek. Dijaga juga di basis data.
+  const diPp = bisaUbah && !!k.bantuan_pp_diminta_pada, orangPp = punya('pp') || punya('tenaga_pendukung_pp');
+  const giliranPpk = bisaUbah && !diPp && punya('ppk'), giliranPp = diPp && orangPp;
+  const bisaPecah = giliranPpk && ['cek_katalog', 'persiapan'].includes(k.status) && item.length > 1; // masukan No. 49
   const dariGabungan = k.gabungan || item.some(i => i.paket_asal_id);
   const lanjut = STATUS_BOLEH_NOMOR.includes(k.status);
-  const langkahPaket = namaTahap.map((n, i) => ({ nm: n, ket: i < kini || k.status === 'selesai' ? 'selesai' : i === kini ? 'sedang berjalan' : '' }));
-  isi.innerHTML = `${judulHalaman('Paket ' + esc(k.nomor_paket), [...(dariGabungan ? [] : [['#/f/' + k.formulir.id, 'Formulir ' + k.formulir.nomor]]), ['', 'Paket ' + k.nomor_paket]], label(k.status))}
+  // Tab halaman paket (masukan No. 57)
+  const bisaCentang = punya('pptk') || punya('ppk') || punya('pengadministrasi') || punya('admin');
+  const adaPesanan = ['kontrak', 'diterima', 'selesai'].includes(k.status);
+  const wajib = spj.filter(s => s.pihak === 'bendahara' && s.berlaku !== false), arsip = spj.filter(s => s.pihak !== 'bendahara');
+  // Berita acara yang terbit di SAPI terbaca sendiri; dianggap lengkap bila semuanya sudah bertanda tangan basah dan barang sudah diterima semua
+  const JENIS_BA = [[/^Berita Acara Hasil Pemeriksaan PPK/, 'bahp'], [/^Berita Acara Serah Terima PPK dengan Penyedia$/, 'bast'], [/^Berita Acara Penyelesaian Pekerjaan dari PPK/, 'bapp']];
+  spj.forEach(x => {
+    const j = JENIS_BA.find(([r]) => r.test(x.uraian)); x.ba = j ? surat.filter(s => s.jenis === j[1] && s.status === 'terbit') : [];
+    x.otomatis = x.ba.length > 0 && ['diterima', 'selesai'].includes(k.status) && x.ba.every(s => s.ttd_basah_pada);
+    x.lengkap = x.sudah || x.otomatis;
+  });
+  const belumTtd = surat.filter(s => s.status === 'terbit' && !s.ttd_basah_pada).length, belumBerkas = wajib.filter(s => !s.lengkap).length;
+  const adaTugas = daftarUlang.some(u => u.giliran) || giliranPpk || giliranPp || !!tahap?.tugas.some(t => t.peran.some(punya));
+  const tabPaket = [['proses', 'Proses', adaTugas ? ['!', 'giliran Anda'] : null], ['dokumen', 'HPS & dokumen'], ['barang', 'Barang'], ['surat', 'Surat', belumTtd && bisaCatatTtd() ? [belumTtd, 'belum bertanda tangan basah'] : null],
+    ['bayar', 'Pembayaran', belumBerkas && k.status === 'diterima' && bisaCentang ? [belumBerkas, 'berkas belum lengkap'] : null], ['riwayat', 'Riwayat']];
+  const diminta = new URLSearchParams(location.hash.split('?')[1] || '').get('tab'), tabKini = tabPaket.some(t => t[0] === diminta) ? diminta : 'proses';
+  const bagianTab = (a, h) => `<div id="isi-${a}" role="tabpanel" aria-labelledby="tab-${a}" ${a === tabKini ? '' : 'hidden'}>${h}</div>`;
+  isi.innerHTML = `${judulHalaman('Paket ' + esc(k.nomor_paket), [...(dariGabungan ? [] : [['#/f/' + k.formulir.id, 'Formulir ' + k.formulir.nomor]]), ['', 'Paket ' + k.nomor_paket]], label(k.status) + tandaMendesak(k.keadaan_mendesak))}
    ${ambilNotis()}
-   <section class="kartu pita"><p class="kalimat-status">${esc(k.nama_paket)} · dari formulir ${dariGabungan ? [...new Map(item.map(i => [i.formulir_id, i.formulir?.nomor])).entries()].map(([f, n]) => `<a href="#/f/${f}">${esc(n)}</a>`).join(', ') : `<a href="#/f/${k.formulir.id}">${esc(k.formulir.nomor)}</a>`}</p>${jejakHtml(langkahPaket, kini < 0 ? 0 : kini, kini < 0)}</section>
-   ${kotak('Ringkasan', `<dl class="data"><div><dt>Mata anggaran</dt><dd>${esc(k.mata_anggaran.pekerjaan)}</dd></div><div><dt>Kode rekening</dt><dd>${esc(k.mata_anggaran.kode_rekening)}</dd></div>
+   <section class="kartu pita"><p class="kalimat-status">${esc(k.nama_paket)} · dari formulir ${dariGabungan ? [...new Map(item.map(i => [i.formulir_id, i.formulir?.nomor])).entries()].map(([f, n]) => `<a href="#/f/${f}">${esc(n)}</a>`).join(', ') : `<a href="#/f/${k.formulir.id}">${esc(k.formulir.nomor)}</a>`}</p>${k.formulir.mendesak ? alasanMendesak(k.formulir) : ''}${jejakPaket(k.status, !!k.hasil_cek_katalog)}${tahap?.tugas.length ? `<div class="langkah-berikut"><b>Langkah berikutnya</b>${tugasHtml(tahap)}</div>` : ''}</section>
+   <div class="tab" role="tablist">${tabPaket.map(([a, t, n]) => `<button role="tab" type="button" id="tab-${a}" data-tab="${a}" aria-controls="isi-${a}" aria-selected="${a === tabKini}">${t}${n ? ` <span class="angka-tab" title="${n[1]}">${n[0]}<span class="sr"> ${n[1]}</span></span>` : ''}</button>`).join('')}</div>
+   ${bagianTab('proses', `<div id="ulang"></div><div id="gabungan"></div>${lanjut ? '<div id="pesanan"></div>' : ''}
+     ${lanjut ? '<details class="kartu lipat"><summary><b>Cek katalog dan penilaian PPK</b> <span class="kecil">(sudah selesai)</span></summary>' : ''}<div id="cek"></div><div id="bantuan"></div><div id="harga"></div><div id="ppk"></div><div id="reviu"></div>
+     ${k.catatan_reviu_pp ? `<div class="kartu peringatan"><b>Catatan reviu PP:</b> ${esc(k.catatan_reviu_pp)}</div>` : ''}${lanjut ? '</details>' : ''}`)}
+   ${bagianTab('dokumen', '<div id="dokumen"></div>')}
+   ${bagianTab('barang', `<div id="anggaran-paket"></div>${kotak('Barang dan anggaran', `<dl class="data"><div><dt>Mata anggaran</dt><dd>${esc(k.mata_anggaran.pekerjaan)}</dd></div><div><dt>Kode rekening</dt><dd>${esc(k.mata_anggaran.kode_rekening)}</dd></div>
      <div><dt>No. RBA</dt><dd>${esc(k.mata_anggaran.no_rba)}</dd></div><div><dt>Nilai perkiraan</dt><dd>${rp(k.nilai_perkiraan)}</dd></div>
-     <div><dt>Jenis belanja</dt><dd>${esc(NAMA_JENIS_BELANJA[k.jenis_belanja])}</dd></div>${k.nilai_hps ? `<div><dt>Nilai HPS</dt><dd>${rp(k.nilai_hps)}</dd></div>` : ''}</dl>
-   <div class="tabel-gulir"><table><tr><th></th><th class="lebar">Barang/jasa</th><th class="angka">Jumlah</th><th>Satuan</th><th class="angka">Harga</th><th class="angka">Total</th></tr>
-   ${item.map(i => `<tr><td><input type="checkbox" class="pilih-item" value="${i.id}"></td><td>${esc(i.nama)}<br><span class="kecil">${esc(i.spesifikasi)}${dariGabungan ? ' · ' + esc(i.formulir?.unit?.nama) : ''}</span></td><td class="angka">${angka(i.jumlah_disetujui)}</td><td>${esc(i.satuan)}</td><td class="angka">${rp(i.harga_satuan)}</td><td class="angka">${rp(i.jumlah_disetujui * i.harga_satuan)}</td></tr>`).join('')}</table></div>`)}
-   <div id="gabungan"></div>${lanjut ? '<div id="pesanan"></div>' : ''}<div id="cek"></div><div id="bantuan"></div><div id="ppk"></div><div id="reviu"></div>
-   ${k.catatan_reviu_pp ? `<div class="kartu peringatan"><b>Catatan reviu PP:</b> ${esc(k.catatan_reviu_pp)}</div>` : ''}
-   <div id="spj"></div>
-   ${kotak('Surat', (surat.length ? tabelSurat(surat) : '<p class="kecil">Belum ada.</p>') + (bisaAmbilNomor() && STATUS_BOLEH_NOMOR.includes(k.status) ? `<p><a class="tombol kedua" href="#/nomor/${k.id}">Ambil nomor dokumen</a> <span class="kecil">Hanya untuk BA hasil pengadaan langsung dan surat lain. Surat Pesanan dan berita acara bernomor otomatis di halaman ini.</span></p>` : ''))}
-   ${kotak('Riwayat paket', log.length ? riwayat(log) : '<p class="kecil">Belum ada.</p>')}`;
+     <div><dt>Jenis belanja</dt><dd>${esc(NAMA_JENIS_BELANJA[k.jenis_belanja])}</dd></div>${k.nilai_hps ? `<div><dt>${LABEL_HPS(hpsWajib(k.metode, k.nilai_hps))} ditetapkan</dt><dd>${rp(k.nilai_hps)}</dd></div>` : ''}</dl>
+   <div class="tabel-gulir"><table><tr>${bisaPecah ? '<th style="width:44px">Pisah</th>' : ''}<th class="lebar">Barang/jasa</th><th class="angka">Jumlah</th><th>Satuan</th><th class="angka">Harga</th><th class="angka">Total</th></tr>
+   ${item.map(i => `<tr>${bisaPecah ? `<td><input type="checkbox" class="pilih-item" value="${i.id}" aria-label="Pisahkan ${esc(i.nama)}"></td>` : ''}<td>${esc(i.nama)}<br><span class="kecil">${esc(i.spesifikasi)}${dariGabungan ? ' · ' + esc(i.formulir?.unit?.nama) : ''}</span></td><td class="angka">${angka(i.jumlah_disetujui)}</td><td>${esc(i.satuan)}</td><td class="angka">${rp(i.harga_satuan)}</td><td class="angka">${rp(i.jumlah_disetujui * i.harga_satuan)}</td></tr>`).join('')}</table></div>${bisaPecah ? `<div class="baris-tombol"><button class="kedua" id="pecah">Pisahkan barang tercentang ke paket lain</button>
+     <span class="kecil">Dipakai bila sebagian barang perlu diproses sendiri, misalnya penyedia atau metodenya berbeda. Tidak perlu dicentang bila semua barang diproses bersama.</span></div>` : ''}
+     ${giliranPpk && !k.gabungan ? '<p class="kecil">Untuk menyatukan barang sejenis dari beberapa formulir menjadi satu surat ke PP, pakai menu <a href="#/gabung">Gabung mingguan</a>.</p>' : ''}`)}`)}
+   ${bagianTab('surat', kotak('Surat', (surat.length ? tabelSurat(surat) : '<p class="kecil">Belum ada.</p>') + (bisaAmbilNomor() && STATUS_BOLEH_NOMOR.includes(k.status) ? `<p><a class="tombol kedua" href="#/nomor/${k.id}">Ambil nomor dokumen</a> <span class="kecil">Hanya untuk BA hasil pengadaan langsung dan surat lain. Surat Pesanan dan berita acara bernomor otomatis di halaman ini.</span></p>` : '')))}
+   ${bagianTab('bayar', '<div id="spj"></div>')}
+   ${bagianTab('riwayat', kotak('Riwayat paket', log.length ? riwayat(log) : '<p class="kecil">Belum ada.</p>'))}`;
+  // Pindah tab hanya menyembunyikan, jadi isian yang belum disimpan tidak hilang. Alamat ikut berubah supaya tab tetap sama setelah halaman dimuat ulang.
+  isi.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    isi.querySelectorAll('[data-tab]').forEach(x => { x.setAttribute('aria-selected', x === b); $('#isi-' + x.dataset.tab).hidden = x !== b; });
+    history.replaceState(null, '', `#/p/${id}` + (b.dataset.tab === 'proses' ? '' : '?tab=' + b.dataset.tab));
+  });
+  const [temuan, harga, bobot, pos] = await Promise.all([item.length ? q(sb.from('temuan_katalog').select('*').in('item_id', item.map(i => i.id)).order('urut')) : [], item.length ? q(sb.from('harga_item').select('item_id,harga').in('item_id', item.map(i => i.id))) : [],
+    q(sb.from('pengaturan').select('nilai').eq('kunci', 'bobot_harga_tertinggi')), rpc('anggaran_pos', { p_ma: [k.mata_anggaran_id], p_paket: id })]);
+  // Harga dianggap ditetapkan bila jumlahnya masih sama dengan nilai yang tersimpan
+  const hargaTetap = k.nilai_hps != null && item.length > 0 && item.every(i => harga.some(h => h.item_id === i.id)) && Math.abs(item.reduce((t, i) => t + i.jumlah_disetujui * Number(harga.find(h => h.item_id === i.id).harga), 0) - Number(k.nilai_hps)) < 0.01;
+  const urutTemuan = item.flatMap(i => temuan.filter(t => t.item_id === i.id));
   const ulang = () => detailPaket(id);
-  await Promise.all([gambarGabungan(k, ulang), lanjut ? gambarPesanan(k, item, ulang) : null]);
-  // 1. Cek katalog (PP / tenaga pendukung PP / PPK)
-  if (bisaUbah && (punya('pp') || punya('tenaga_pendukung_pp') || punya('ppk'))) {
-    $('#cek').innerHTML = kotak('1. Cek katalog INAPROC', `<div class="grid"><label>Hasil<select id="hasil">${pilih([['', '(pilih)'], ['tersedia', 'Tersedia di katalog'], ['sebagian', 'Sebagian tersedia'], ['tidak_tersedia', 'Tidak tersedia']], k.hasil_cek_katalog)}</select></label>
-      <label class="penuh">Catatan (nama produk, tautan, tanggal cek)<textarea id="cat-cek">${esc(k.catatan_cek_katalog)}</textarea></label></div><button id="simpan-cek">Simpan hasil cek</button>`, 'PP / Tenaga Pendukung PP');
-    if (!k.hasil_cek_katalog) $('#cek').firstElementChild.classList.add('sorot');
-    $('#simpan-cek').onclick = async () => { if (!$('#hasil').value) return pesan('Pilih hasil cek.', true); await rpc('catat_cek_katalog', { p_paket: id, p_hasil: $('#hasil').value, p_catatan: $('#cat-cek').value }); pesan('Hasil cek tersimpan.'); ulang(); };
-  } else $('#cek').innerHTML = kotak('1. Cek katalog INAPROC', `<p>${esc({ tersedia: 'Tersedia di katalog', sebagian: 'Sebagian tersedia', tidak_tersedia: 'Tidak tersedia' }[k.hasil_cek_katalog] || 'Belum dicek')}${k.catatan_cek_katalog ? ' · ' + esc(k.catatan_cek_katalog) : ''}</p>`, 'PP / Tenaga Pendukung PP');
-  // 2. Penilaian & persiapan PPK
-  if (bisaUbah && punya('ppk')) {
-    $('#ppk').innerHTML = kotak('2. Penilaian & persiapan PPK', `<div class="grid">
+  const ulangKe = async sel => { await detailPaket(id); if ($(sel)) $(sel).scrollIntoView({ block: 'center' }); };
+  const jejakSimpan = t => log.filter(l => l.tindakan === t).pop();
+  const NAMA_HASIL = { tersedia: 'Tersedia di katalog', sebagian: 'Sebagian tersedia', tidak_tersedia: 'Tidak tersedia' };
+  const tautan = u => /^https?:/i.test(u || '') ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u);
+  pasangCatatTtd(ulang);
+  await Promise.all([gambarGabungan(k, ulang), lanjut ? gambarPesanan(k, item, ulang) : null, gambarUlang($('#ulang'), daftarUlang, ulang),
+    ulangJalan ? null : panelAnggaran($('#anggaran-paket'), new Map([[k.mata_anggaran_id, Number(k.nilai_perkiraan)]]), { paket: id, label: 'Paket ini', ulang }),
+    gambarDokumen($('#dokumen'), { k: hargaTetap ? k : { ...k, nilai_hps: null }, item, temuan, harga, keperluan: dariGabungan ? '' : k.formulir.keperluan, ulang })]);
+  const pemilikCek = diPp ? 'PP / Tenaga Pendukung PP' : 'PPK';
+  const pengecek = jejakSimpan('cek_katalog')?.sebagai_peran;
+  const judulCek = `Sudah dicek${pengecek ? ' ' + NAMA_PERAN[pengecek] : ''}: ${(NAMA_HASIL[k.hasil_cek_katalog] || '').toLowerCase()}`;
+  let simpanCekBilaBerubah = async () => true;
+  // 1. Cek katalog (pemegang giliran)
+  if (giliranPpk || giliranPp) {
+    // Saat diminta PPK, PP mengisi cek katalog, survei harga, metode, dan HPS dalam satu kotak (masukan No. 55)
+    $('#cek').innerHTML = kotak(giliranPp ? '1. Cek katalog dan survei harga' : '1. Cek katalog dan survei harga', `${giliranPp ? `<p><b>Permintaan PPK</b> (${waktu(k.bantuan_pp_diminta_pada)}): ${esc(k.bantuan_pp_catatan)}</p>` : ''}
+      <div class="grid"><label>Hasil cek INAPROC<select id="hasil">${pilih([['', '(pilih)'], ['tersedia', 'Tersedia di katalog'], ['sebagian', 'Sebagian tersedia'], ['tidak_tersedia', 'Tidak tersedia']], k.hasil_cek_katalog)}</select></label>
+      <label class="penuh">Catatan<textarea id="cat-cek" placeholder="mis. stok cukup, pengiriman 3 hari">${esc(k.catatan_cek_katalog)}</textarea></label></div>${isianTemuan(item, temuan)}
+      <label id="wadah-pembanding" hidden>Alasan harga pembanding kurang dari tiga <span class="wajib">*</span><textarea id="alasan-pembanding" maxlength="1000" placeholder="mis. hanya satu penyedia resmi yang menangani merek ini">${esc(k.alasan_pembanding)}</textarea></label>
+      <div id="ringkas-survei"></div>
+      ${giliranPp ? `<h4>Usulan untuk PPK</h4><div class="grid"><label>Usulan metode <span class="wajib">*</span><select id="u-metode">${pilih([['', '(pilih)'], ...Object.entries(NAMA_METODE)], k.usulan_metode)}</select></label>
+      <label class="penuh">Catatan untuk PPK<textarea id="u-catatan">${esc(k.usulan_catatan_pp)}</textarea></label></div>
+      <button class="kedua" id="u-simpan">Simpan dulu</button><div class="aksi-tetap"><button id="u-kembali" class="besar">Simpan & kirim hasil</button></div>`
+      : `<div class="baris-tombol"><button id="simpan-cek">Simpan hasil cek</button>${!k.hasil_cek_katalog ? ' <span class="kecil">Isi sendiri, atau minta PP menyurvei lewat tombol di kotak nomor 3.</span>' : ''}</div>`}`, pemilikCek);
+    if (giliranPp || !k.hasil_cek_katalog) $('#cek').firstElementChild.classList.add('sorot');
+    // Isian kotak 1 ikut tersimpan saat tombol utama ditekan, supaya tidak ada yang tertinggal
+    const ringkasSurvei = () => {
+      const baris = [...$('#cek').querySelectorAll('.baris-temuan')].map(bacaBaris).filter(t => Number(t.harga) > 0), h = pratinjauUsulan(item, baris, { disetujui: Number(k.nilai_perkiraan), sisa: Number(pos[0]?.sisa || 0), bobot: Number(bobot[0]?.nilai ?? 0.5) });
+      h.h.forEach(x => { $(`.temuan-barang[data-item="${x.i.id}"] .ringkas-harga`, $('#cek')).innerHTML = x.n ? `${x.n} harga dihitung · rata-rata ${rp(Math.round(x.rata))} · tertinggi ${rp(Math.round(x.hi))} · <b>usulan ${rp(x.usulan)}</b>` : ''; });
+      $('#wadah-pembanding').hidden = !baris.length || !h.kurang.length;
+      const lewat = h.total - Number(k.nilai_perkiraan);
+      $('#ringkas-survei').innerHTML = !baris.length ? '' : `<div class="notis ${h.lengkap && lewat > 0 ? 'kuning' : 'hijau'}"><b>Usulan ${rp(h.total)}</b> dari nilai yang disetujui ${rp(k.nilai_perkiraan)}.${h.lengkap ? '' : ' Barang tanpa survei masih memakai harga formulir.'} ${h.lengkap && lewat > 0 ? `Lebih tinggi ${rp(lewat)}, jadi ${giliranPp ? 'setelah dikirim, paket ditelaah Perencana lalu disetujui ulang PPTK dan KPA. KPA dan PPK mendapat pemberitahuan.' : 'perlu persetujuan ulang bila ditetapkan sebesar ini.'}` : JELAS_USULAN}</div>`;
+    };
+    pasangTemuan($('#cek'), ringkasSurvei);
+    const simpanCek = async paksa => {
+      const h = $('#hasil').value, c = $('#cat-cek').value, t = bacaTemuan($('#cek'));
+      if (!t) return false;
+      if (!h && (paksa || !samaTemuan(t, urutTemuan) || c.trim() !== (k.catatan_cek_katalog || ''))) { pesan('Pilih hasil cek INAPROC di kotak nomor 1.', true); return false; }
+      const a = $('#wadah-pembanding').hidden ? '' : $('#alasan-pembanding').value.trim();
+      if (h && (paksa || h !== k.hasil_cek_katalog || c !== (k.catatan_cek_katalog || '') || a !== (k.alasan_pembanding || '') || !samaTemuan(t, urutTemuan))) await rpc('simpan_survei', { p_paket: id, p_hasil: h, p_catatan: c, p_temuan: t, p_alasan_pembanding: a || null });
+      return true;
+    };
+    simpanCekBilaBerubah = () => simpanCek(false);
+    if (giliranPpk) $('#simpan-cek').onclick = async () => { if (!await simpanCek(true)) return; pesan('Hasil cek tersimpan.'); ulangKe('#cek'); };
+    else {
+      const kirimUsulan = async kembali => {
+        if (kembali && !$('#hasil').value && $('.isian', $('#cek'))?.hidden) $('[data-ubah]', $('#cek')).click();
+        if (kembali && !$('#u-metode').value) return pesan('Pilih usulan metode.', true);
+        if (kembali && !$('#wadah-pembanding').hidden && !$('#alasan-pembanding').value.trim()) return pesan('Tulis alasan harga pembanding kurang dari tiga.', true);
+        // saat dikirim selalu disimpan, karena basis data mencatat bahwa hasilnya diperiksa setelah diminta PPK
+        if (!await simpanCek(kembali)) return;
+        const metode = $('#u-metode').value || null, catatan = $('#u-catatan').value.trim() || null;
+        if (!kembali) { await rpc('isi_usulan_pp', { p_paket: id, p_metode: metode, p_nilai_hps: null, p_tanggal_hps: null, p_tautan_hps: null, p_catatan: catatan, p_kembalikan: false }); pesan('Tersimpan, belum dikirim ke PPK.'); return ulangKe('#cek'); }
+        const st = await rpc('pp_kirim_hasil', { p_paket: id, p_metode: metode, p_catatan: catatan });
+        setNotis(st === 'persetujuan_ulang' ? 'Hasil survei melebihi nilai yang disetujui KPA. Paket sekarang ditelaah Perencana untuk persetujuan ulang.' : '✓ Hasil survei sudah dikirim ke PPK.', st === 'persetujuan_ulang' ? 'kuning' : 'hijau'); ulang();
+      };
+      $('#u-simpan').onclick = () => kirimUsulan(false);
+      $('#u-kembali').onclick = () => kirimUsulan(true);
+    }
+    const isiCek = isiTabel([['Catatan', esc(k.catatan_cek_katalog), true], ['Alasan pembanding kurang dari tiga', esc(k.alasan_pembanding), true]]) + tabelTemuan(item, temuan);
+    if (giliranPp && k.usulan_pada && k.usulan_pada > k.bantuan_pp_diminta_pada) tampilTersimpan($('#cek'), isiCek + isiTabel([['Usulan metode', esc(NAMA_METODE[k.usulan_metode])], ['Catatan untuk PPK', esc(k.usulan_catatan_pp), true]]) +
+      '<p class="kecil">Belum dikirim. PPK baru bisa melanjutkan setelah Anda menekan tombol di bawah.</p>', jejakSimpan('cek_katalog'), ulang, k.hasil_cek_katalog ? judulCek : 'Sudah disimpan');
+    else if (giliranPpk && k.hasil_cek_katalog) tampilTersimpan($('#cek'), isiCek + '<p class="kecil">Berikutnya, tetapkan harga di kotak nomor 2.</p>', jejakSimpan('cek_katalog'), ulang, judulCek);
+  } else {
+    const jj = jejakSimpan('cek_katalog');
+    $('#cek').innerHTML = kotak('1. Cek katalog dan survei harga', k.hasil_cek_katalog ? `<p class="tanda-simpan">✓ ${esc(judulCek)}${jj ? ` <span class="kecil">oleh ${esc(jj.pegawai?.nama)}, ${waktu(jj.waktu)}</span>` : ''}</p>${isiTabel([['Catatan', esc(k.catatan_cek_katalog), true], ['Alasan pembanding kurang dari tiga', esc(k.alasan_pembanding), true]])}${tabelTemuan(item, temuan)}` : '<p>Belum dicek.</p>', bisaUbah ? pemilikCek : '');
+  }
+  // 2. Penetapan harga oleh PPK
+  const surveiTampil = item.flatMap(i => temuan.filter(t => t.item_id === i.id));
+  await gambarPenetapan($('#harga'), { k: hargaTetap || !giliranPpk ? k : { ...k, nilai_hps: null }, item, temuan: surveiTampil, usulan, harga, bisa: giliranPpk, ulang, sebelum: () => simpanCekBilaBerubah() });
+  // 3. Penilaian & persiapan PPK
+  if (giliranPpk) {
+    $('#ppk').innerHTML = kotak('3. Penilaian dan persiapan PPK', `<div class="grid">
       <label>Jenis belanja (menentukan checklist SPJ)<select id="jenis-belanja">${pilih(Object.entries(NAMA_JENIS_BELANJA), k.jenis_belanja)}</select></label>
-      <label>Metode <span class="wajib">*</span><select id="metode">${pilih([['', '(pilih)'], ...Object.entries(NAMA_METODE)], k.metode)}</select></label>
+      <label>Metode <span class="wajib">*</span><select id="metode">${pilih([['', '(pilih)'], ...Object.entries(NAMA_METODE)], k.metode || k.usulan_metode)}</select>${!k.metode && k.usulan_metode ? '<span class="kecil">diisi dari usulan PP</span>' : ''}</label>
       <label>Kode RUP <span class="wajib">*</span><input id="rup" value="${esc(k.kode_rup)}"></label>
-      <label class="centang"><input type="checkbox" id="rup-rev" ${k.rup_direvisi ? 'checked' : ''}> RUP direvisi</label>
-      <label class="centang"><input type="checkbox" id="mendesak" ${k.keadaan_mendesak ? 'checked' : ''}> Keadaan mendesak</label>
       <label class="penuh">Penilaian tertulis PPK <span class="wajib">*</span><textarea id="penilaian" placeholder="mis. Barang tersedia di katalog elektronik dengan harga wajar; metode E-Purchasing">${esc(k.penilaian_ppk)}</textarea></label>
       <div class="penuh bukan-ep">
         <label id="wadah-alasan-ep">Alasan tidak memakai E-Purchasing <span class="wajib">*</span> <span class="kecil">(wajib karena barang tersedia di katalog)</span><textarea id="alasan-ep">${esc(k.alasan_pengecualian_epurch)}</textarea></label>
         <div class="grid"><label>Fitur SPSE (bila ada)<input id="spse" value="${esc(k.fitur_spse)}"></label><label>Alasan fitur SPSE<input id="alasan-spse" value="${esc(k.alasan_fitur_spse)}"></label></div>
       </div>
-      <label class="penuh">Spesifikasi ringkas<textarea id="spek">${esc(k.spesifikasi_ringkas)}</textarea></label>
-      <label>Nilai HPS<input id="hps" type="number" step="any" value="${esc(k.nilai_hps)}"></label><label>Tanggal HPS<input id="tgl-hps" type="date" value="${esc(k.tanggal_hps)}"></label>
-      <label>Tautan berkas HPS<input id="tautan-hps" value="${esc(k.tautan_hps)}" placeholder="tautan Google Drive"></label></div>
-      <p class="kecil">Yang wajib sebelum Kirim ke PP: hasil cek katalog, metode, kode RUP, dan penilaian tertulis.</p>
-      <button id="simpan-ppk">Simpan</button> <button id="kirim" class="besar">Kirim ke PP</button> <button class="kedua" id="pecah">Pecah paket (barang tercentang)</button>
-      ${k.bantuan_pp_diminta_pada ? '' : `<div class="baris-tombol"><button class="kedua" id="minta-bantuan" ${k.hasil_cek_katalog ? '' : 'disabled title="Isi hasil cek katalog dulu"'}>Minta bantuan PP (sementara)</button>
-      <span class="kecil">PP/Tenaga Pendukung PP membantu menyusun usulan metode dan HPS. Tidak menerbitkan surat.</span></div>
-      <div class="kotak-kembalikan" id="kotak-bantuan" hidden><label>Apa yang perlu dibantu PP? <span class="wajib">*</span><textarea id="cat-bantuan" placeholder="mis. tolong bantu tentukan metode dan susun HPS dari harga katalog"></textarea></label>
-      <button id="kirim-bantuan">Kirim permintaan ke PP</button> <button class="kedua" id="batal-bantuan">Batal</button></div>`}`, 'PPK');
-    if (k.hasil_cek_katalog) $('#ppk').firstElementChild.classList.add('sorot');
+      <label class="penuh">Spesifikasi ringkas<textarea id="spek">${esc(k.spesifikasi_ringkas)}</textarea></label></div>
+      ${temuan.length ? '<p><button type="button" class="kedua kecil-tombol" id="isi-penilaian">Isi penilaian dari survei harga</button> <span class="kecil">Masih bisa diubah sebelum disimpan.</span></p>' : ''}
+      <p class="kecil">Yang wajib sebelum Kirim ke PP: hasil cek katalog, penetapan harga, metode, kode RUP, dan penilaian tertulis.</p>
+      <button id="simpan-ppk" class="kedua">Simpan</button>
+      <div class="aksi-tetap"><button id="kirim" class="besar">Simpan & kirim ke PP</button>
+      <div class="baris-tombol"><button class="kedua" id="minta-bantuan">Minta PP survei dulu</button>
+      <span class="kecil">PP/Tenaga Pendukung PP mengecek INAPROC, mengisi 3 sampai 5 harga, dan mengusulkan metode, lalu mengirimkannya kembali ke Anda. Selama di PP, Anda hanya bisa melihat. Tidak menerbitkan surat.</span></div>
+      <div class="kotak-kembalikan" id="kotak-bantuan" hidden><label>Apa yang perlu dicek PP? <span class="wajib">*</span><textarea id="cat-bantuan">Mohon cek ketersediaan di katalog INAPROC dan survei 3 sampai 5 harga, lalu usulkan metodenya.</textarea></label>
+      <button id="kirim-bantuan">Kirim permintaan ke PP</button> <button class="kedua" id="batal-bantuan">Batal</button></div></div>`, 'PPK');
+    if (hargaTetap) $('#ppk').firstElementChild.classList.add('sorot');
     const aturTampil = () => {
       const ep = $('#metode').value === 'e_purchasing' || !$('#metode').value;
       $('.bukan-ep').hidden = ep;
-      $('#wadah-alasan-ep').hidden = k.hasil_cek_katalog !== 'tersedia';
+      $('#wadah-alasan-ep').hidden = $('#hasil').value !== 'tersedia';
     };
-    $('#metode').onchange = aturTampil; aturTampil();
+    $('#metode').onchange = aturTampil; $('#hasil').onchange = aturTampil; aturTampil();
+    if ($('#isi-penilaian')) $('#isi-penilaian').onclick = () => {
+      if ($('#penilaian').value.trim() && !confirm('Ganti penilaian yang sudah tertulis?')) return;
+      $('#penilaian').value = 'Hasil survei harga: ' + item.map(i => { const v = temuan.filter(t => t.item_id === i.id && t.harga && t.layak !== false), n = v.map(t => hargaBanding(t, i.jumlah_disetujui)), h = harga.find(x => x.item_id === i.id);
+        return `${i.nama} memiliki ${v.length} harga pembanding${v.length ? `, terendah ${rp(Math.round(Math.min(...n)))} dan tertinggi ${rp(Math.round(Math.max(...n)))}` : ''}${hargaTetap && h ? `, ditetapkan ${rp(h.harga)}` : ''}`; }).join('; ') + `. ${hargaTetap ? `Nilai seluruhnya ${rp(k.nilai_hps)}, tidak melebihi nilai yang disetujui KPA sebesar ${rp(k.nilai_perkiraan)}.` : ''}`;
+    };
     const simpanPpk = async () => {
       const ep = $('#metode').value === 'e_purchasing';
-      const d = { jenis_belanja: $('#jenis-belanja').value, metode: $('#metode').value || undefined, kode_rup: $('#rup').value.trim() || undefined, rup_direvisi: $('#rup-rev').checked, keadaan_mendesak: $('#mendesak').checked,
+      const d = { jenis_belanja: $('#jenis-belanja').value, metode: $('#metode').value || undefined, kode_rup: $('#rup').value.trim() || undefined,
         penilaian_ppk: $('#penilaian').value.trim() || undefined, alasan_pengecualian_epurch: ep ? undefined : $('#alasan-ep').value.trim() || undefined,
         fitur_spse: ep ? undefined : $('#spse').value.trim() || undefined, alasan_fitur_spse: ep ? undefined : $('#alasan-spse').value.trim() || undefined,
-        spesifikasi_ringkas: $('#spek').value.trim() || undefined,
-        nilai_hps: $('#hps').value || undefined, tanggal_hps: $('#tgl-hps').value || undefined, tautan_hps: $('#tautan-hps').value.trim() || undefined };
+        spesifikasi_ringkas: $('#spek').value.trim() || undefined };
       await rpc('ppk_isi_paket', { p_paket: id, p_data: d });
     };
-    $('#simpan-ppk').onclick = async () => { await simpanPpk(); pesan('Tersimpan.'); ulang(); };
+    $('#simpan-ppk').onclick = async () => { if (!await simpanCekBilaBerubah()) return; await simpanPpk(); pesan('Tersimpan.'); ulangKe('#ppk'); };
     // Kirim ke PP selalu menyimpan isian dulu, supaya yang diperiksa sama dengan yang tampil di layar
     $('#kirim').onclick = async () => {
       const kurang = [];
-      if (!k.hasil_cek_katalog) kurang.push('hasil cek katalog (kotak 1)');
+      if (!$('#hasil').value) kurang.push('hasil cek katalog (kotak 1)');
+      if (!hargaTetap || $('#h-simpan')?.offsetParent) kurang.push('penetapan harga (kotak 2, tekan Tetapkan harga)');
       if (!$('#metode').value) kurang.push('metode');
       if (!$('#rup').value.trim()) kurang.push('kode RUP');
       if (!$('#penilaian').value.trim()) kurang.push('penilaian tertulis PPK');
+      if (kurang.length) { document.querySelectorAll('#cek [data-ubah], #ppk [data-ubah]').forEach(b => b.offsetParent && b.closest('.kartu').contains($('#metode')) && b.click()); }
       if (kurang.length) return pesan('Belum bisa dikirim ke PP. Lengkapi dulu: ' + kurang.join(', ') + '.', true);
       if (!confirm('Simpan isian dan kirim ke Pejabat Pengadaan? Surat PPK kepada PP akan terbit dengan nomor dan tanggal hari ini.')) return;
+      if (!await simpanCekBilaBerubah()) return;
       await simpanPpk();
-      await rpc('kirim_ke_pp', { p_paket: id }); pesan('Dikirim ke PP. Surat PPK kepada PP terbit.'); ulang();
+      await rpc('kirim_ke_pp_lengkap', { p_paket: id }); pesan('Dikirim ke PP. Surat PPK kepada PP terbit.'); ulang();
     };
+    if (k.metode || k.penilaian_ppk) {
+      const belum = [[k.metode, 'metode'], [k.kode_rup, 'kode RUP'], [k.penilaian_ppk, 'penilaian tertulis'], [k.hasil_cek_katalog, 'hasil cek katalog (kotak nomor 1)'], [hargaTetap, 'penetapan harga (kotak nomor 2)']].filter(x => !x[0]).map(x => x[1]);
+      tampilTersimpan($('#ppk'), isiTabel([['Jenis belanja', esc(NAMA_JENIS_BELANJA[k.jenis_belanja])], ['Metode', esc(NAMA_METODE[k.metode])], ['Kode RUP', esc(k.kode_rup)],
+        ['Berkas HPS lama', tautan(k.tautan_hps)],
+        ['Penilaian tertulis', esc(k.penilaian_ppk), true], ['Alasan tidak memakai E-Purchasing', esc(k.alasan_pengecualian_epurch), true], ['Fitur SPSE', esc([k.fitur_spse, k.alasan_fitur_spse].filter(Boolean).join(': ')), true], ['Spesifikasi ringkas', esc(k.spesifikasi_ringkas), true]]) +
+        `<p class="kecil">${belum.length ? `Yang masih perlu diisi sebelum dikirim: <b>${belum.join(', ')}</b>.` : 'Syarat sudah lengkap. Berikutnya, kirim ke PP.'}</p>`, jejakSimpan('penilaian_ppk'), ulang);
+    }
     if ($('#minta-bantuan')) {
       $('#minta-bantuan').onclick = () => { $('#kotak-bantuan').hidden = false; $('#cat-bantuan').focus(); };
       $('#batal-bantuan').onclick = () => { $('#kotak-bantuan').hidden = true; };
       $('#kirim-bantuan').onclick = async () => {
-        const cat = $('#cat-bantuan').value.trim(); if (!cat) return pesan('Tulis apa yang perlu dibantu PP.', true);
+        const cat = $('#cat-bantuan').value.trim(); if (!cat) return pesan('Tulis apa yang perlu dicek PP.', true);
+        if (!await simpanCekBilaBerubah()) return;
         await simpanPpk();
         await rpc('minta_bantuan_pp', { p_paket: id, p_catatan: cat });
-        setNotis('Permintaan bantuan terkirim ke PP dan Tenaga Pendukung PP. Paket kembali ke Anda setelah mereka mengirim usulan.', 'hijau'); ulang();
+        setNotis('Permintaan terkirim. Paket sekarang di PP dan kembali ke Anda setelah mereka selesai.', 'hijau'); ulang();
       };
     }
-    $('#pecah').onclick = async () => {
-      const ids = [...isi.querySelectorAll('.pilih-item:checked')].map(c => c.value); if (!ids.length) return pesan('Centang barang yang dipisahkan pada tabel ringkasan.', true);
-      const nama = prompt('Nama paket pecahan:'); if (!nama) return;
+    if ($('#pecah')) $('#pecah').onclick = async () => {
+      const ids = [...isi.querySelectorAll('.pilih-item:checked')].map(c => c.value); if (!ids.length) return pesan('Centang dulu barang yang ingin dipisahkan.', true);
+      const nama = prompt('Nama paket baru untuk barang yang dipisahkan:'); if (!nama) return;
       const baru = await rpc('pecah_paket', { p_paket: id, p_item_ids: ids, p_nama: nama }); location.hash = '#/p/' + baru;
     };
-  } else $('#ppk').innerHTML = kotak('2. Penilaian & persiapan PPK', `<dl class="data"><div><dt>Metode</dt><dd>${esc(NAMA_METODE[k.metode] || '-')}</dd></div><div><dt>Kode RUP</dt><dd>${esc(k.kode_rup || '-')}</dd></div>
+  } else if (!k.metode && !k.penilaian_ppk) $('#ppk').innerHTML = kotak('3. Penilaian dan persiapan PPK', '<p class="kecil">Belum diisi PPK.</p>');
+  else $('#ppk').innerHTML = kotak('3. Penilaian dan persiapan PPK', `<dl class="data"><div><dt>Metode</dt><dd>${esc(NAMA_METODE[k.metode] || '-')}</dd></div><div><dt>Kode RUP</dt><dd>${esc(k.kode_rup || '-')}</dd></div>
     <div class="penuh"><dt>Penilaian</dt><dd>${esc(k.penilaian_ppk || '-')}</dd></div></dl>`, 'PPK');
-  // Bantuan PP sementara (usulan metode & HPS; tetap ditetapkan PPK)
-  if (bisaUbah && k.bantuan_pp_diminta_pada && (punya('pp') || punya('tenaga_pendukung_pp'))) {
-    $('#bantuan').innerHTML = kotak('Bantuan untuk PPK: usulan metode & HPS', `<p><b>Permintaan PPK</b> (${waktu(k.bantuan_pp_diminta_pada)}): ${esc(k.bantuan_pp_catatan)}</p>
-      <div class="grid"><label>Usulan metode<select id="u-metode">${pilih([['', '(pilih)'], ...Object.entries(NAMA_METODE)], k.usulan_metode)}</select></label>
-      <label>Usulan nilai HPS<input id="u-hps" type="number" step="any" value="${esc(k.usulan_nilai_hps)}"></label>
-      <label>Tanggal HPS<input id="u-tgl" type="date" value="${esc(k.usulan_tanggal_hps)}"></label>
-      <label>Tautan berkas HPS<input id="u-tautan" value="${esc(k.usulan_tautan_hps)}" placeholder="tautan Google Drive"></label>
-      <label class="penuh">Catatan untuk PPK<textarea id="u-cat" placeholder="mis. harga dari 3 produk katalog, dipilih harga terendah">${esc(k.usulan_catatan_pp)}</textarea></label></div>
-      <p class="kecil">Ini usulan. Metode dan HPS tetap ditetapkan PPK.</p>
-      <button id="u-kembali" class="besar">Kirim usulan ke PPK</button> <button class="kedua" id="u-simpan">Simpan dulu</button>`, 'PP / Tenaga Pendukung PP');
-    $('#bantuan').firstElementChild.classList.add('sorot');
-    const kirimUsulan = async kembali => {
-      await rpc('isi_usulan_pp', { p_paket: id, p_metode: $('#u-metode').value || null, p_nilai_hps: $('#u-hps').value || null,
-        p_tanggal_hps: $('#u-tgl').value || null, p_tautan_hps: $('#u-tautan').value, p_catatan: $('#u-cat').value, p_kembalikan: kembali });
-      if (kembali) setNotis('Usulan terkirim ke PPK.', 'hijau'); else pesan('Usulan tersimpan, belum dikirim ke PPK.');
-      ulang();
+  if (diPp && !giliranPp || diPp && punya('ppk')) {
+    $('#bantuan').insertAdjacentHTML('afterbegin', `<div class="kartu peringatan"><b>Paket sedang di PP</b> sejak ${waktu(k.bantuan_pp_diminta_pada)}. Permintaan PPK: ${esc(k.bantuan_pp_catatan)}
+      ${punya('ppk') ? '<div class="baris-tombol"><button class="kedua" id="tarik-bantuan">Tarik kembali ke PPK</button> <span class="kecil">Bila PP belum sempat mengerjakan. Isian PP yang sudah tersimpan tidak hilang.</span></div>' : ''}</div>`);
+    if ($('#tarik-bantuan')) $('#tarik-bantuan').onclick = async () => {
+      if (!confirm('Tarik kembali paket ini ke PPK? PP tidak bisa mengisi lagi sampai diminta ulang.')) return;
+      await rpc('tarik_bantuan_pp', { p_paket: id }); setNotis('Paket ditarik kembali. Sekarang giliran PPK.', 'hijau'); ulang();
     };
-    $('#u-simpan').onclick = () => kirimUsulan(false);
-    $('#u-kembali').onclick = () => kirimUsulan(true);
-  } else if (k.bantuan_pp_diminta_pada) {
-    $('#bantuan').innerHTML = `<div class="kartu peringatan"><b>Menunggu bantuan PP</b> sejak ${waktu(k.bantuan_pp_diminta_pada)}. Permintaan: ${esc(k.bantuan_pp_catatan)}</div>`;
-  } else if (bisaUbah && k.usulan_pada) {
-    $('#bantuan').innerHTML = kotak('Usulan dari PP', `<dl class="data"><div><dt>Usulan metode</dt><dd>${esc(NAMA_METODE[k.usulan_metode] || '-')}</dd></div>
-      <div><dt>Usulan nilai HPS</dt><dd>${k.usulan_nilai_hps ? rp(k.usulan_nilai_hps) : '-'}</dd></div><div><dt>Tanggal HPS</dt><dd>${k.usulan_tanggal_hps ? tgl(k.usulan_tanggal_hps) : '-'}</dd></div>
-      <div><dt>Berkas HPS</dt><dd>${k.usulan_tautan_hps ? `<a href="${esc(k.usulan_tautan_hps)}" target="_blank" rel="noopener">buka</a>` : '-'}</dd></div>
-      <div class="penuh"><dt>Catatan PP</dt><dd>${esc(k.usulan_catatan_pp || '-')}</dd></div></dl>
-      <p class="kecil">Dikirim ${waktu(k.usulan_pada)}.</p>
-      ${punya('ppk') ? '<button id="pakai-usulan">Pakai usulan</button> <span class="kecil">Menyalin metode dan HPS ke kotak PPK. Masih bisa Anda ubah sebelum Kirim ke PP.</span>' : ''}`, 'PPK');
-    if ($('#pakai-usulan')) $('#pakai-usulan').onclick = async () => { await rpc('pakai_usulan_pp', { p_paket: id }); setNotis('Usulan PP disalin ke kotak PPK. Lengkapi kode RUP dan penilaian, lalu Kirim ke PP.', 'hijau'); ulang(); };
+  } else if (bisaUbah && !diPp && k.usulan_pada) {
+    $('#bantuan').innerHTML = kotak('Usulan dari PP', isiTabel([['Usulan metode', esc(NAMA_METODE[k.usulan_metode])], ['Usulan nilai', k.usulan_nilai_hps ? rp(k.usulan_nilai_hps) : ''], ['Berkas HPS', tautan(k.usulan_tautan_hps)], ['Catatan PP', esc(k.usulan_catatan_pp), true]]) +
+      `<p class="kecil">Dikirim ${waktu(k.usulan_pada)}. PPK yang menetapkan harga dan metodenya.</p>`, 'PPK');
   }
   // 3. Reviu PP
   if (k.status === 'dikirim_ke_pp' && punya('pp')) {
-    $('#reviu').innerHTML = kotak('3. Reviu PP', `<label>Catatan (wajib bila dikembalikan)<textarea id="cat-reviu"></textarea></label>
+    $('#reviu').innerHTML = kotak('4. Reviu PP', `<label>Catatan (wajib bila dikembalikan)<textarea id="cat-reviu"></textarea></label>
       <button id="sesuai" class="besar">Sesuai, lanjut pemilihan</button> <button class="bahaya" id="tolak">Kembalikan ke PPK</button>`, 'Pejabat Pengadaan');
     $('#reviu').firstElementChild.classList.add('sorot');
     $('#sesuai').onclick = async () => { await rpc('reviu_pp', { p_paket: id, p_sesuai: true, p_catatan: $('#cat-reviu').value || null }); ulang(); };
     $('#tolak').onclick = async () => { await rpc('reviu_pp', { p_paket: id, p_sesuai: false, p_catatan: $('#cat-reviu').value }); ulang(); };
   }
   // Checklist kelengkapan pembayaran (hanya berkas wajib ke Bendahara yang dicetak)
-  const bisaCentang = punya('pptk') || punya('ppk') || punya('pengadministrasi') || punya('admin');
-  const wajib = spj.filter(s => s.pihak === 'bendahara' && s.berlaku !== false);
-  const arsip = spj.filter(s => s.pihak !== 'bendahara');
-  const sudah = wajib.filter(s => s.sudah).length;
+  const sudah = wajib.length - belumBerkas;
   const nd = surat.find(x => x.jenis === 'nota_dinas_pptk');
   const pilihYT = (idx, v) => `<select id="${idx}" ${bisaCentang ? '' : 'disabled'}><option value="" ${v == null ? 'selected' : ''}>(belum diketahui)</option><option value="true" ${v === true ? 'selected' : ''}>Ya</option><option value="false" ${v === false ? 'selected' : ''}>Tidak</option></select>`;
-  const barisCentang = x => `<li><label class="centang"><input type="checkbox" data-spj="${x.syarat_id}" ${x.sudah ? 'checked' : ''} ${bisaCentang ? '' : 'disabled'}> <span>${esc(x.uraian)}${x.berlaku == null && x.keterangan ? ` <i class="kecil">(${esc(x.keterangan.charAt(0).toLowerCase() + x.keterangan.slice(1))})</i>` : ''}<br><span class="kecil dasar">Dasar: ${esc(x.dasar)}</span></span></label></li>`;
+  const barisCentang = x => `<li><label class="centang"><input type="checkbox" data-spj="${x.syarat_id}" ${x.lengkap ? 'checked' : ''} ${bisaCentang && !x.otomatis ? '' : 'disabled'}> <span>${esc(x.uraian)}${x.berlaku == null && x.keterangan ? ` <i class="kecil">(${esc(x.keterangan.charAt(0).toLowerCase() + x.keterangan.slice(1))})</i>` : ''}<br>${x.ba.length ? `<span class="kecil">Terbit di SAPI: ${x.ba.map(s => `${esc(s.nomor)} (${s.ttd_basah_pada ? 'sudah' : 'belum'} bertanda tangan basah)`).join(', ')}</span><br>` : ''}<span class="kecil dasar">Dasar: ${esc(x.dasar)}</span></span></label></li>`;
+  // Sebelum pesanan dibuat belum ada yang bisa diisi (masukan No. 56); lembar cetaknya tetap tersedia
+  const cetakSpj = nd ? `<a class="tombol kedua" href="#/s/${nd.id}?lampiran=1">Cetak checklist kelengkapan pembayaran</a>` : '<p class="kecil">Tombol cetak muncul setelah Nota Dinas terbit.</p>';
+  if (!adaPesanan) { $('#spj').innerHTML = kotak('Checklist kelengkapan pembayaran', `<p>Mulai diisi setelah pesanan dibuat. Untuk paket ini ada ${wajib.length} berkas yang nanti diperlukan Bendahara.</p>${cetakSpj}`); return; }
   $('#spj').innerHTML = kotak(`Checklist kelengkapan pembayaran <span class="kecil">${sudah}/${wajib.length} lengkap</span>`, `
     <p class="kecil">Berkas paling sedikit yang wajib untuk pengajuan pembayaran kepada Bendahara, menurut jenis belanja <b>${esc(NAMA_JENIS_BELANJA[k.jenis_belanja])}</b> dan nilai ${rp(nilaiDokumen)} (angka ${spj[0]?.butir ?? '-'} Lampiran I SE Sekda 84/SE/2019). Daftar ini dicetak sebagai lampiran Nota Dinas.</p>
-    <div class="grid"><label>Penyedia PKP dan dikenakan PPN?${pilihYT('pkp', k.penyedia_pkp)}</label><label>Pembayaran bertahap?${pilihYT('bertahap', k.bayar_bertahap)}</label></div>
+    <div class="grid"><label>Penyedia PKP dan dikenakan PPN? <span class="kecil">(terisi dari data penyedia)</span>${pilihYT('pkp', k.penyedia_pkp)}</label><label>Pembayaran bertahap?${pilihYT('bertahap', k.bayar_bertahap)}</label></div>
     <ul class="ceklis">${wajib.map(barisCentang).join('')}</ul>
     ${arsip.length ? `<details class="lipat"><summary class="kecil">Arsip PPTK/PPK (${arsip.length} berkas, tidak dilampirkan ke Bendahara)</summary><ul class="ceklis">${arsip.map(barisCentang).join('')}</ul></details>` : ''}
-    ${nd ? `<a class="tombol kedua" href="#/s/${nd.id}?lampiran=1">Cetak checklist kelengkapan pembayaran</a>` : '<p class="kecil">Tombol cetak muncul setelah Nota Dinas terbit.</p>'}`, 'PPTK / PPK / Pengadministrasi');
+    ${cetakSpj}`, 'PPTK / PPK / Pengadministrasi');
   $('#spj').querySelectorAll('[data-spj]').forEach(c => c.onchange = async () => { await rpc('centang_spj', { p_paket: id, p_syarat: +c.dataset.spj, p_sudah: c.checked }); pesan('Checklist tersimpan.'); });
   const aturBayar = async () => { const v = x => $(x).value === '' ? null : $(x).value === 'true'; await rpc('atur_syarat_bayar', { p_paket: id, p_pkp: v('#pkp'), p_bertahap: v('#bertahap') }); pesan('Tersimpan.'); ulang(); };
   if ($('#pkp')) { $('#pkp').onchange = aturBayar; $('#bertahap').onchange = aturBayar; }
@@ -932,8 +1193,9 @@ async function cetakSurat(id) {
     ${(d.item || []).map((i, n) => `<tr><td class="tengah">${n + 1}</td><td>${esc(i.nama)}</td><td>${esc(i.spesifikasi)}</td><td class="angka">${angka(i.jumlah)}</td><td>${esc(i.satuan)}</td><td class="angka">${angka(i.harga_satuan)}</td><td class="angka">${angka(i.jumlah_harga)}</td></tr>`).join('')}
     <tr><td colspan="5"><i>Terbilang : ${esc(terbilang(total))}</i></td><td class="angka"><b>Total</b></td><td class="angka"><b>${angka(total)}</b></td></tr></table>`;
   const ttd = (jabatan, p) => `<div class="ttd">${jabatan}<br><br><br><br><br><b><u>${esc(p?.nama || '……………………')}</u></b><br>NIP ${esc(p?.nip || '……………………')}</div>`;
+  const pengganti = alineaPengganti(s), adaSpek = !!d.spesifikasi?.item?.length;
   const kepalaKanan = (kepada) => `<table class="tanpa-garis kepala-surat"><tr><td style="width:55%"><table class="tanpa-garis">
-      <tr><td>Nomor</td><td>: ${esc(s.nomor)}</td></tr><tr><td>Sifat</td><td>: Biasa</td></tr><tr><td>Lampiran</td><td>: -</td></tr><tr><td>Hal</td><td>: ${esc(perihal)}</td></tr></table></td>
+      <tr><td>Nomor</td><td>: ${esc(s.nomor)}</td></tr><tr><td>Sifat</td><td>: Biasa</td></tr><tr><td>Lampiran</td><td>: ${adaSpek && s.jenis === 'surat_ppk_pp' ? '1 (satu) berkas' : '-'}</td></tr><tr><td>Hal</td><td>: ${esc(perihal)}</td></tr></table></td>
       <td>Jakarta, ${tgl(s.tanggal)}<br><br>Kepada<br>Yth. ${kepada}<br>Puskesmas Menteng<br>Jl. Pegangsaan Barat No. 14<br>di<br>&nbsp;&nbsp;&nbsp;&nbsp;Jakarta Pusat</td></tr></table>`;
   let badan = '';
   if (s.jenis === 'nota_dinas_pptk') {
@@ -943,19 +1205,19 @@ async function cetakSurat(id) {
      <tr><td>Tanggal</td><td>: ${tgl(s.tanggal)}</td></tr><tr><td>Nomor</td><td>: ${esc(s.nomor)}</td></tr><tr><td>Sifat</td><td>: Biasa</td></tr>
      <tr><td>Lampiran</td><td>: 1 (satu) berkas</td></tr><tr><td>Hal</td><td>: ${esc(perihal)}</td></tr></table><hr>
      <p>Dengan hormat, berdasarkan Rencana Umum Pengadaan Puskesmas Menteng dan Formulir Permintaan Belanja Nomor ${esc(d.formulir?.nomor)} tanggal ${tgl(d.formulir?.tanggal)} dari ${esc(d.formulir?.unit)}, untuk pelaksanaan :</p>
-     ${identitas}<p>Bersama ini kami ajukan kebutuhan barang/jasa sebagai berikut :</p>${tabel}
+     ${identitas}${pengganti}<p>Bersama ini kami ajukan kebutuhan barang/jasa sebagai berikut :</p>${tabel}
      ${d.catatan_keberatan_pptk ? `<p>Catatan PPTK: ${esc(d.catatan_keberatan_pptk)}</p>` : ''}
      <p>Demikian kami sampaikan, atas perkenannya kami ucapkan terima kasih.</p>${ttd('Pejabat Pelaksana Teknis Kegiatan', d.pptk)}`;
   } else if (s.jenis === 'surat_kpa_ppk') {
     badan = `${kepalaKanan('Pejabat Pembuat Komitmen')}
      <p>Sehubungan dengan Nota Dinas dari Pejabat Pelaksana Teknis Kegiatan, perihal sebagaimana tersebut di atas, bersama ini kami minta Saudara segera melaksanakan proses pengadaan barang/jasa tersebut sesuai ketentuan peraturan perundangan yang berlaku untuk pelaksanaan :</p>
-     ${identitas}<p>Adapun kebutuhan barang/jasa sebagaimana dimaksud adalah sebagai berikut :</p>${tabel}
+     ${identitas}${pengganti}<p>Adapun kebutuhan barang/jasa sebagaimana dimaksud adalah sebagai berikut :</p>${tabel}
      <p>Demikian disampaikan, atas perhatiannya diucapkan terima kasih.</p>${ttd(`${plt(d.kapus)}Kepala Puskesmas Menteng<br>Selaku Kuasa Pengguna Anggaran`, d.kapus)}`;
   } else if (s.jenis === 'surat_ppk_pp') {
     badan = `${kepalaKanan('Pejabat Pengadaan')}
      <p>Sehubungan dengan akan dilaksanakannya pengadaan barang/jasa pada Puskesmas Menteng, dengan ini saya mengajukan permohonan pengadaan barang/jasa untuk kegiatan berikut ini:</p>
      ${identitas}${d.paket?.metode ? `<p>Metode pengadaan: ${esc(NAMA_METODE[d.paket.metode])}.</p>` : ''}<p>Dengan rincian sebagai berikut :</p>${tabel}
-     <p>Sebagai dasar pelaksanaan, terlampir Spesifikasi Teknis.</p>
+     <p>Sebagai dasar pelaksanaan, terlampir ${adaSpek ? 'Spesifikasi yang memuat rincian harga' : 'Spesifikasi Teknis'}.</p>
      <p>Demikian kiranya menjadi maklum dan atas kerjasamanya yang baik diucapkan terima kasih.</p>${ttd('Pejabat Pembuat Komitmen', d.ppk)}`;
   }
   const naskah = naskahPesanan(s, ttd);
@@ -972,16 +1234,20 @@ async function cetakSurat(id) {
      <tr><td>Jenis belanja</td><td>: ${esc(NAMA_JENIS_BELANJA[kp.jenis_belanja] || '-')}</td></tr><tr><td>Nilai</td><td>: ${rp(await rpc('nilai_dokumen', { p_paket: s.paket_id }))}</td></tr></table>
      <table class="rincian"><tr><th style="width:28px">No</th><th>Dokumen dan dasar</th><th style="width:44px">Ada</th><th style="width:44px">Tidak ada</th><th style="width:120px">Catatan</th></tr>
      ${daftar.map((z, n) => `<tr><td class="tengah">${n + 1}</td><td>${esc(z.uraian)}${z.berlaku == null && z.keterangan ? ` <i>(${esc(z.keterangan.charAt(0).toLowerCase() + z.keterangan.slice(1))}; coret bila tidak berlaku)</i>` : ''}<br><span class="kecil-cetak">Dasar: ${esc(z.dasar)}</span></td><td></td><td></td><td></td></tr>`).join('')}</table>
-     <p class="kecil-cetak">Daftar ini memuat dokumen <b>paling sedikit</b> yang wajib dilampirkan pada pengajuan pembayaran kepada Bendahara Pengeluaran/Pengeluaran Pembantu sesuai Lampiran I SE Sekretaris Daerah Provinsi DKI Jakarta Nomor 84/SE/2019. Dokumen arsip PPTK/PPK (antara lain surat permohonan, surat permintaan, spesifikasi, dan berita acara penyelesaian pekerjaan) disimpan oleh PPTK/PPK dan tidak dilampirkan.</p>
+     <p class="kecil-cetak">Daftar ini sesuai Lampiran I SE Sekretaris Daerah Provinsi DKI Jakarta Nomor 84/SE/2019.</p>
      <p><b>Serah terima dokumen</b></p>
      <table class="rincian serah"><tr><th style="width:28px">No</th><th>Tahap</th><th>Nama</th><th style="width:110px">Tanggal</th><th style="width:110px">Tanda tangan</th></tr>
      <tr><td class="tengah">1</td><td>Diserahkan oleh Pengadaan/PPTK</td><td></td><td></td><td></td></tr>
      <tr><td class="tengah">2</td><td>Diterima Verifikator</td><td></td><td></td><td></td></tr>
      <tr><td class="tengah">3</td><td>Diterima Bendahara</td><td></td><td></td><td></td></tr></table></div>`;
   }
-  $('#isi').innerHTML = `<div class="jangan-cetak">${judulHalaman(esc(NAMA_SURAT[s.jenis] || 'Surat') + ' ' + esc(s.nomor || ''), [['', NAMA_SURAT[s.jenis] || 'Surat']])}<p><button onclick="print()" class="besar">Cetak / simpan PDF</button> ${lampiran && !naskah ? (hanyaLampiran ? `<a class="tombol kedua" href="#/s/${s.id}">Lihat Nota Dinas lengkap</a>` : `<a class="tombol kedua" href="#/s/${s.id}?lampiran=1">Cetak lampiran saja</a>`) : ''} <a class="tombol kedua" href="javascript:history.back()">Kembali</a></p></div>
-   ${hanyaLampiran ? '' : `<div class="surat${naskah ? ' padat' : ''}">${KOP}${badan}
-   <div class="sistem">Disetujui di sistem pada ${waktu(d.disetujui_di_sistem?.pada)} oleh ${esc(d.disetujui_di_sistem?.oleh)}. Tanda tangan basah paling lambat ${tgl(s.batas_ttd_basah)}.</div></div>`}${lampiran}`;
+  if (s.jenis === 'surat_ppk_pp' && adaSpek) lampiran = lampiranSpesifikasi(s, ttd, KOP).replace(hanyaLampiran ? ' halaman-baru' : '\0', '');
+  $('#isi').innerHTML = `<div class="jangan-cetak">${judulHalaman(esc(NAMA_SURAT[s.jenis] || 'Surat') + ' ' + esc(s.nomor || ''), [['', NAMA_SURAT[s.jenis] || 'Surat']])}<p><button onclick="print()" class="besar">Cetak / simpan PDF</button> ${lampiran && !naskah ? (hanyaLampiran ? `<a class="tombol kedua" href="#/s/${s.id}">Lihat surat lengkap</a>` : `<a class="tombol kedua" href="#/s/${s.id}?lampiran=1">Cetak lampiran saja</a>`) : ''} <a class="tombol kedua" href="javascript:history.back()">Kembali</a></p></div>
+   ${hanyaLampiran ? '' : `<div class="surat${naskah || pengganti || adaSpek ? ' padat' : ''}">${KOP}${badan}
+   <div class="sistem">Disetujui di sistem pada ${waktu(d.disetujui_di_sistem?.pada)} oleh ${esc(d.disetujui_di_sistem?.oleh)}.</div></div>`}${lampiran}`;
+  // Baris persetujuan disatukan dengan tanda tangan supaya tidak pernah terlempar sendirian ke halaman berikutnya
+  const baris = $('#isi .sistem');
+  if (baris) { const p = document.createElement('div'); p.className = 'penutup'; const t = baris.previousElementSibling; t.before(p); p.append(t, baris); }
 }
 
 // ---------- ambil nomor dokumen & buku nomor ----------
@@ -1076,16 +1342,13 @@ async function halamanNomor(paketId) {
 // ---------- tanda tangan basah ----------
 async function halamanTtd() {
   const data = await q(sb.from('surat_ttd_tertunda').select('*').order('batas_ttd_basah'));
-  const bisa = punya('pengadministrasi') || punya('admin');
+  const bisa = bisaCatatTtd();
   $('#isi').innerHTML = `${judulHalaman('Tanda tangan basah', [['', 'Tanda tangan basah']])}
-   <p class="kecil">Surat yang sudah disetujui di sistem tetapi kertasnya belum ditandatangani. Batasnya 5 hari kerja sejak disetujui dan sebelum BAST.
-   ${bisa ? 'Setelah kertas kembali bertanda tangan, isi tanggalnya lalu tekan <b>Catat</b>.' : 'Pencatatan dilakukan Pengadministrasi; halaman ini untuk memantau.'}</p>
-   ${kotak(`Belum ditandatangani (${data.length})`, data.length ? `<div class="tabel-gulir"><table><tr><th>Nomor</th><th>Jenis</th><th>Tanggal</th><th>Batas</th>${bisa ? '<th>Tanggal TTD</th>' : ''}</tr>${data.map(s => `<tr><td>${s.sumber === 'luar' ? esc(s.nomor) : `<a href="#/s/${s.id}">${esc(s.nomor)}</a>`}</td><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${tgl(s.tanggal)}</td>
-   <td>${s.terlambat ? '<span class="label merah">terlambat</span> ' : ''}${tgl(s.batas_ttd_basah)}</td>${bisa ? `<td><input type="date" data-s="${s.id}" style="width:160px"> <button data-catat="${s.id}">Catat</button></td>` : ''}</tr>`).join('')}</table></div>` : '<p class="kecil">Tidak ada. Semua surat sudah ditandatangani.</p>')}`;
-  $('#isi').querySelectorAll('[data-catat]').forEach(b => b.onclick = async () => {
-    const t = $(`[data-s="${b.dataset.catat}"]`).value; if (!t) return pesan('Isi tanggal tanda tangan.', true);
-    await rpc('catat_ttd_basah', { p_surat: b.dataset.catat, p_tanggal: t }); pesan('Tercatat.'); halamanTtd();
-  });
+   <p class="kecil">Surat yang sudah disetujui di sistem tetapi kertasnya belum ditandatangani. Target 5 hari kerja hanya pengingat dan tidak menghentikan proses. Namun, BAST atau serah terima baru bisa dicatat setelah Nota Dinas, Surat KPA, Surat PPK, dan surat pesanan atau kontraknya bertanda tangan.
+   ${bisa ? 'Setelah kertas kembali bertanda tangan, isi tanggalnya lalu tekan <b>Catat</b>. Tombol yang sama ada di tabel Surat pada halaman formulir dan paket.' : 'Pencatatan dilakukan Pengadministrasi; halaman ini untuk memantau.'}</p>
+   ${kotak(`Belum ditandatangani (${data.length})`, data.length ? `<div class="tabel-gulir"><table><tr><th>Nomor</th><th>Jenis</th><th>Tanggal</th><th>Target</th>${bisa ? '<th>Tanggal TTD</th>' : ''}</tr>${data.map(s => `<tr><td>${s.sumber === 'luar' ? esc(s.nomor) : `<a href="#/s/${s.id}">${esc(s.nomor)}</a>`}</td><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${tgl(s.tanggal)}</td>
+   <td>${s.terlambat ? '<span class="label kuning">lewat target</span> ' : ''}${tgl(s.batas_ttd_basah)}</td>${bisa ? `<td>${isianTtd(s)}</td>` : ''}</tr>`).join('')}</table></div>` : '<p class="kecil">Tidak ada. Semua surat sudah ditandatangani.</p>')}`;
+  pasangCatatTtd(halamanTtd);
 }
 
 // ---------- admin: pegawai & peran (v8: pegawai baru, pilihan dari daftar, jejak perubahan) ----------

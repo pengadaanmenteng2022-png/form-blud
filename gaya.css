@@ -100,7 +100,7 @@ dl.data dd{margin:2px 0 0;font-weight:500}
 .surat .kepala-surat>tbody>tr>td{vertical-align:top}
 .surat .tengah{text-align:center}
 .surat .ttd{width:45%;margin-left:55%;text-align:center;margin-top:24px}
-.surat .sistem{font-size:9pt;border:1px dashed #777;padding:4px 6px;margin-top:16px}
+.surat .sistem{font-size:8pt;line-height:1.2;margin-top:5px}
 .surat .kecil-cetak{font-size:9pt}
 .surat hr{border:0;border-top:1px solid #000}
 .halaman-baru{margin-top:24px}
@@ -216,9 +216,114 @@ p.peringatan{background:var(--merah-muda);border:1px solid #f3b8b2;color:#7a1c16
 @media (max-width:700px){.tabel-kartu td input:not([type=checkbox]){max-width:55%}.baris-tombol select{width:100%}}
 .surat.padat p{margin:7px 0}
 .surat.padat .ttd,.surat.padat .dua-ttd{margin-top:10px}
-.surat.padat .sistem{margin-top:8px}
 @media print{.surat.padat{font-size:10.5pt;line-height:1.28}}
 /* ===== versi 17 (29 Des 2026): nama SAPI ===== */
 .nama-sapi{font-size:1.25em;letter-spacing:.06em}
 .kepanjangan{font-weight:400;margin-left:4px}
 @media (max-width:760px){.kepanjangan{font-size:.8em}}
+/* ===== versi 18 (29 Des 2026): tanda tangan basah ===== */
+.surat .penutup{page-break-inside:avoid;break-inside:avoid}
+.isian-ttd{display:flex;gap:6px;align-items:center;margin-top:6px}
+.isian-ttd input{width:150px;margin:0}
+.isian-ttd button{margin:0}
+.surat .penutup .ttd{margin-top:12px}
+.surat .penutup .tengah-ttd{margin-top:10px}
+.surat hr{margin:6px 0}
+/* tahap pengadaan (No. 47) */
+.paket-jalan+.paket-jalan{border-top:1px solid var(--garis);margin-top:14px;padding-top:6px}
+.langkah-berikut{margin:10px 0;padding:10px 12px;border-radius:8px;background:var(--hijau-muda);color:#174d34}
+.tahap-kecil{margin-top:4px}
+/* isian tersimpan (No. 50) */
+.tanda-simpan{margin:0 0 8px;color:var(--hijau);font-weight:600}
+.tersimpan [data-ubah]{margin-top:4px}
+.aksi-tetap{margin-top:14px;padding-top:12px;border-top:1px solid var(--garis)}
+/* temuan katalog (No. 51) */
+.temuan-barang{border:1px solid var(--garis);border-radius:8px;padding:10px 12px;margin:8px 0}
+.baris-temuan{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;border-top:1px dashed var(--garis);margin-top:8px;padding-top:8px}
+.baris-temuan .penuh{grid-column:1/-1}
+@media (max-width:700px){.baris-temuan{grid-template-columns:1fr}}
+/* tab halaman paket (No. 57) */
+.tab{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--garis);margin:0 0 14px}
+.tab button{flex:none;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--teks);padding:10px 14px;font-weight:500}
+.tab button:hover{background:var(--hijau-muda)}
+.tab button[aria-selected=true]{border-bottom-color:var(--hijau);color:var(--hijau);font-weight:600}
+.angka-tab{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--merah);color:#fff;font-size:.78rem;line-height:20px;text-align:center}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (max-width:700px){.tab button{padding:10px 9px;font-size:.92rem}}
+/* daftar kerja, pemantauan, progres pemohon (No. 58-60) */
+.teks-merah{color:var(--merah);font-weight:600}
+.kelompok{border:1px solid var(--garis);border-radius:8px;margin:8px 0;overflow:hidden}
+.kelompok summary{cursor:pointer;padding:10px 12px;background:var(--abu)}
+.kelompok table{margin:0}
+.jumlah{display:inline-block;min-width:24px;text-align:center;padding:0 7px;border-radius:12px;background:#fff;border:1px solid var(--garis);font-weight:600}
+.jumlah.giliran{background:var(--hijau);border-color:var(--hijau);color:#fff}
+.lipat-teks{white-space:normal}
+.jalan-kecil+.jalan-kecil{margin-top:8px}
+.ruas{display:flex;gap:3px;margin:5px 0 3px;max-width:220px}
+.ruas i{flex:1;height:6px;border-radius:3px;background:var(--garis)}
+.ruas i.sudah{background:var(--hijau)}
+.ruas i.kini{background:#e0a100}
+.ubin{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+.ubin>div{background:#fff;border:1px solid var(--garis);border-radius:10px;padding:12px 16px}
+.ubin b{display:block;font-size:1.9rem;line-height:1.2}
+.ubin span{color:var(--redup);font-size:.9em}
+.ubin .awas{border-color:#f3b8b2;background:var(--merah-muda)}
+.ubin .awas b{color:var(--merah)}
+.alur{list-style:none;display:grid;grid-template-columns:repeat(7,1fr);padding:0;margin:10px 0 18px}
+.alur li{position:relative}
+.alur li+li::before{content:"";position:absolute;top:27px;left:-50%;width:100%;height:4px;background:var(--garis)}
+.alur{isolation:isolate}
+.simpul{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;width:100%;background:none;color:var(--teks);border:0;margin:0;padding:4px 2px;text-align:center}
+.simpul:disabled{opacity:1}
+.bulat{display:flex;align-items:center;justify-content:center;width:50px;height:50px;border-radius:50%;background:var(--hijau);color:#fff;font-size:1.25rem;font-weight:700;border:3px solid #fff;box-shadow:0 0 0 1px var(--hijau)}
+.kosong .bulat{background:#fff;color:var(--redup);box-shadow:0 0 0 1px var(--garis);font-weight:400}
+.simpul .nm{font-weight:600;font-size:.85em;margin-top:6px}
+.kosong .nm{font-weight:400;color:var(--redup)}
+.simpul .lewat{color:var(--merah);font-size:.8em;font-weight:600;min-height:1.3em}
+button.simpul:not(:disabled):hover .bulat{box-shadow:0 0 0 4px var(--hijau-muda),0 0 0 5px var(--hijau)}
+.legenda{display:flex;gap:18px;font-size:.88em;margin-bottom:8px}
+.legenda i{display:inline-block;width:14px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+i.aman{background:#2a8f62}
+i.lewat{background:repeating-linear-gradient(135deg,#c8372d 0 5px,#e2766e 5px 8px)}
+.baris-batang{display:grid;grid-template-columns:190px 1fr 110px;gap:10px;align-items:center;width:100%;background:none;color:var(--teks);border:0;margin:0;padding:7px 4px;text-align:left;border-radius:6px}
+button.baris-batang:hover{background:var(--hijau-muda)}
+.lajur{display:flex;gap:2px;height:16px}
+.lajur i{border-radius:0 4px 4px 0;min-width:4px}
+.lajur i+i,.lajur i:first-child:not(:last-child){border-radius:0}
+.lajur i+i{border-radius:0 4px 4px 0}
+.lama{min-width:130px}.lama .lajur{height:6px;margin-top:5px;background:var(--abu);border-radius:0 4px 4px 0}
+@media (max-width:700px){
+  .ubin{grid-template-columns:1fr 1fr;gap:8px}.ubin b{font-size:1.5rem}
+  .alur{grid-template-columns:1fr}.alur li+li::before{top:-50%;left:23px;width:4px;height:100%}
+  .simpul{flex-direction:row;gap:12px;text-align:left;padding:5px 0}.bulat{width:42px;height:42px;font-size:1.05rem;flex:none}.simpul .nm{margin:0;flex:1}
+  .baris-batang{grid-template-columns:1fr auto}.baris-batang .lajur{grid-column:1/-1;grid-row:2}
+}
+
+/* ===== versi 20 (30 Des 2026): anggaran, persetujuan ulang, survei harga, dokumen ===== */
+.notifikasi ul{list-style:none;padding:0;margin:0}
+.notifikasi li{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-top:1px solid var(--garis)}
+.notifikasi li button{flex:none}
+.pos-anggaran{padding:10px 0;border-bottom:1px solid var(--garis)}
+.angka-pos{display:flex;flex-wrap:wrap;gap:6px 22px;margin:8px 0}
+.angka-pos dt{font-size:.85em;color:var(--redup)}
+.angka-pos dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.angka-pos dt i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.pos-anggaran.lewat .hasil dd{color:var(--merah)}
+.lajur-pagu{position:relative;display:flex;height:12px;border-radius:6px;background:var(--garis);overflow:hidden;margin:6px 0 10px}
+.lajur-pagu>i{height:100%}
+.lajur-pagu>b{position:absolute;top:0;bottom:0;width:3px;background:var(--merah)}
+.w1{background:#1f6f4a}.w2{background:#e0a100}.w3{background:#3b6fb5}
+.kotak-geser{border:1px solid var(--garis);border-radius:8px;padding:12px;margin-top:8px;background:var(--abu)}
+.kotak-geser h4{margin-top:0}
+.naskah-ulang{border-left:4px solid var(--kuning-tua);background:var(--kuning);padding:10px 14px;margin:10px 0;border-radius:0 8px 8px 0}
+.naskah-ulang h4{margin:0 0 6px}.naskah-ulang p{margin:6px 0}
+.tak-dihitung{opacity:.65}
+.ringkas-harga{margin-top:6px}
+.h-item{max-width:170px;text-align:right}
+.daftar-dok{list-style:none;padding:0;margin:0}
+.daftar-dok li{display:flex;gap:14px;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid var(--garis)}
+.daftar-dok li>button,.daftar-dok li>span{flex:none;max-width:38%}
+.sebagai-tautan{background:none;border:0;padding:0;color:var(--hijau);text-decoration:underline;font:inherit;text-align:left;cursor:pointer}
+.ubin b.uang{font-size:1.15em}
+body.tanpa-harga .wajib-harga{display:none}
+@media (max-width:700px){.notifikasi li,.daftar-dok li{flex-direction:column;align-items:stretch}.daftar-dok li>button,.daftar-dok li>span{max-width:none}.tabel-harga input{max-width:55%}}
