@@ -202,7 +202,7 @@ async function gambarGabungan(k, ulang) {
   const wadah = $('#gabungan');
   if (k.status === 'digabung') { wadah.innerHTML = `<div class="notis kuning">Paket ini digabung dengan permintaan unit lain. Kelanjutannya ada di <a href="#/p/${k.gabungan_ke}">paket gabungan</a>.</div>`; return; }
   if (!k.gabungan) return;
-  const asal = await q(sb.from('paket').select('id,nomor_paket,nama_paket').eq('gabungan_ke', k.id).order('nomor_paket'));
+  const asal = k.asal.filter(a => a.gabungan_ke === k.id);
   const bisaSusul = punya('ppk') && ['cek_katalog', 'persiapan', 'dikembalikan_ke_ppk', 'dikirim_ke_pp', 'pemilihan'].includes(k.status);
   const calon = bisaSusul ? (await rpc('calon_gabungan')).filter(x => !x.gabungan && x.mata_anggaran_id === k.mata_anggaran_id) : [];
   wadah.innerHTML = kotak('Gabungan permintaan', `<p>Berisi ${asal.length} permintaan: ${asal.map(a => `<a href="#/p/${a.id}">${esc(a.nomor_paket)}</a>`).join(', ')}.</p>
@@ -350,7 +350,11 @@ function naskahPesanan(s, ttd) {
 }
 
 const bilahCetak = (judul, kembali, tambahan = '') => `<div class="jangan-cetak">${judulHalaman(judul, [['#/p/' + kembali, 'Paket'], ['', judul]])}<p><button onclick="print()" class="besar">Cetak / simpan PDF</button> <a class="tombol kedua" href="#/p/${kembali}">Kembali ke paket</a></p>${tambahan}</div>`;
-async function ambilKontrak(id) { return (await q(sb.from('kontrak').select('*, penyedia(*), penilaian_kinerja(*, penilai:pegawai(nama,nip)), paket(nomor_paket,nama_paket,mata_anggaran(pekerjaan,tahun))').eq('id', id)))[0]; }
+async function ambilKontrak(id) {
+  const c = (await q(sb.from('kontrak').select('*, penyedia(*), penilaian_kinerja(*, penilai:pegawai(nama,nip))').eq('id', id)))[0];
+  if (c) c.paket = await ambilPaket(c.paket_id);
+  return c;
+}
 
 // Contoh surat dari penyedia: dicetak penyedia di atas kop usahanya sendiri
 async function cetakContohPermohonan(id) {
@@ -372,10 +376,10 @@ async function cetakPenilaian(id) {
     <div class="ttd">Jakarta, ${tgl(n.tanggal)}<br>Pejabat Pembuat Komitmen<br><br><br><br><br><b><u>${esc(n.penilai?.nama)}</u></b><br>${nip(n.penilai)}</div></div>`;
 }
 async function cetakPembagian(id) {
-  const [k, item] = await Promise.all([q(sb.from('paket').select('id,nomor_paket,nama_paket').eq('id', id)), q(sb.from('formulir_item').select('nama,spesifikasi,satuan,jumlah_disetujui,urut,formulir(nomor,unit(nama))').eq('paket_id', id).order('urut'))]);
-  if (!k[0]) { $('#isi').innerHTML = '<p>Paket tidak ditemukan.</p>'; return; }
+  const [k, item] = await Promise.all([ambilPaket(id), q(sb.from('formulir_item').select('nama,spesifikasi,satuan,jumlah_disetujui,urut,formulir(nomor,unit(nama))').eq('paket_id', id).order('urut'))]);
+  if (!k) { $('#isi').innerHTML = '<p>Paket tidak ditemukan.</p>'; return; }
   const unit = new Map(); item.forEach(i => { const u = i.formulir.unit.nama + '|' + i.formulir.nomor; unit.set(u, [...(unit.get(u) || []), i]); });
-  $('#isi').innerHTML = `${bilahCetak('Daftar pembagian barang per unit', id)}<div class="surat">${KOP}<p class="tengah"><b>DAFTAR PEMBAGIAN BARANG PER UNIT</b><br>${esc(k[0].nama_paket)}</p>
+  $('#isi').innerHTML = `${bilahCetak('Daftar pembagian barang per unit', id)}<div class="surat">${KOP}<p class="tengah"><b>DAFTAR PEMBAGIAN BARANG PER UNIT</b><br>${esc(k.nama_paket)}</p>
     <table class="rincian"><tr><th>Unit dan formulir</th><th>Barang</th><th>Jumlah disetujui</th><th style="width:75px">Diterima</th><th style="width:130px">Nama, tanggal, tanda tangan</th></tr>${[...unit.entries()].sort().map(([u, d]) => { const [nama, nomor] = u.split('|'); return d.map((i, n) => `<tr>${n ? '' : `<td rowspan="${d.length}"><b>${esc(nama)}</b><br>${esc(nomor)}</td>`}<td>${esc(i.nama)}${i.spesifikasi ? `<br><span class="kecil-cetak">${esc(i.spesifikasi)}</span>` : ''}</td><td class="angka">${angka(i.jumlah_disetujui)} ${esc(i.satuan)}</td><td></td>${n ? '' : `<td rowspan="${d.length}" style="height:1.6cm"></td>`}</tr>`).join(''); }).join('')}</table>
     <div class="ttd">Pengurus Barang<br><br><br><br><br>……………………………<br>NIP ……………………</div></div>`;
 }

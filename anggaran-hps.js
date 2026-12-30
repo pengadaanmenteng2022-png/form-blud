@@ -26,6 +26,7 @@ async function panelAnggaran(wadah, permintaan, { formulir = null, paket = null,
   const ids = [...permintaan.keys()].filter(Boolean);
   if (!wadah || !ids.length) return [];
   const pos = await rpc('anggaran_pos', { p_ma: ids, p_formulir: formulir, p_paket: paket });
+  if (!pos.length) return [];
   const bisaGeser = punya('perencana') && ulang;
   wadah.innerHTML = kotak(judul, pos.map(p => {
     const minta = permintaan.get(p.id) || 0, akhir = Number(p.sisa) - minta, puncak = Math.max(Number(p.pagu), Number(p.terpakai) + Number(p.akan) + minta, 1), lebar = n => Math.max(0, Number(n)) / puncak * 100;
