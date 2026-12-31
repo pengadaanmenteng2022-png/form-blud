@@ -9,7 +9,7 @@ async function kotakPemberitahuan() {
   const d = await rpc('pemberitahuan_saya');
   if (!d.length) return '';
   return `<section class="kartu notifikasi"><div class="kartu-judul"><h3>Pemberitahuan</h3><span class="angka-besar">${d.length}</span></div>
-    <ul>${d.map(n => `<li><div>${esc(n.isi)}<div class="kecil">${waktu(n.dibuat_pada)} · <a href="#/${n.paket_id ? 'p/' + n.paket_id : 'f/' + n.formulir_id}">Buka ${n.paket_id ? 'paket' : 'formulir'}</a></div></div>
+    <ul>${d.map(n => `<li><div>${esc(n.isi)}<div class="kecil">${waktu(n.dibuat_pada)} · <a href="#/${n.paket_id ? 'p/' + n.paket_id + (n.jenis === 'dokumen_terbit' ? '?tab=surat' : '') : 'f/' + n.formulir_id}">Buka ${n.paket_id ? 'paket' : 'formulir'}</a></div></div>
       <button class="kedua kecil-tombol" data-baca="${n.id}">Tandai sudah dibaca</button></li>`).join('')}</ul></section>`;
 }
 function pasangPemberitahuan() {
@@ -37,7 +37,7 @@ async function panelAnggaran(wadah, permintaan, { formulir = null, paket = null,
       ${akhir < 0 ? `<p class="kecil teks-merah">Kurang ${rp(-akhir)}. Permintaan tetap bisa dilanjutkan, dan PPTK serta KPA mendapat pemberitahuan.</p>` : ''}
       <div class="baris-tombol"><button class="kedua kecil-tombol" data-rinci="${p.id}">Lihat rincian pemakaian</button>${bisaGeser ? `<button class="kedua kecil-tombol" data-geser="${p.id}" data-kurang="${akhir < 0 ? -akhir : ''}">Tambah pagu dari pos lain</button>` : ''}</div>
       <div data-wadah="${p.id}"></div></div>`;
-  }).join('') + '<p class="kecil">"Akan terpakai" adalah permintaan yang sudah diparaf Perencana atau disetujui tetapi belum dipesan. Belanja di luar SAPI dibaca dari Kertas Kerja Perencana.</p>');
+  }).join('') + '<details class="jelas"><summary>Arti "akan terpakai"</summary><div>"Akan terpakai" adalah permintaan yang sudah diparaf Perencana atau disetujui tetapi belum dipesan. Belanja di luar SAPI dibaca dari Kertas Kerja Perencana.</div></details>');
   wadah.querySelectorAll('[data-rinci]').forEach(b => tekan(b, async () => {
     const w = $(`[data-wadah="${b.dataset.rinci}"]`, wadah);
     if (w.dataset.isi === 'rinci') { w.innerHTML = ''; w.dataset.isi = ''; return; }
@@ -55,7 +55,7 @@ async function panelAnggaran(wadah, permintaan, { formulir = null, paket = null,
       <label>Nilai yang digeser (Rp) <span class="wajib">*</span><input id="g-nilai" type="number" min="1" step="any" value="${esc(b.dataset.kurang)}"></label>
       <label class="penuh">Alasan <span class="wajib">*</span><textarea id="g-alasan" placeholder="mis. kebutuhan pemeliharaan AC lebih besar dari rencana"></textarea></label></div>
       <div id="g-ingat"></div><button id="g-simpan">Geser anggaran</button> <button class="kedua" id="g-batal">Batal</button>
-      <p class="kecil">Pagu kedua pos langsung berubah, termasuk di Kertas Kerja Perencana, dan tercatat di riwayat pergeseran.</p></div>`;
+      <details class="jelas"><summary>Akibat pergeseran</summary><div>Pagu kedua pos langsung berubah, termasuk di Kertas Kerja Perencana, dan tercatat di riwayat pergeseran.</div></details></div>`;
     const ingat = () => {
       const m = semua.find(x => x.id === $('#g-dari').value), n = +$('#g-nilai').value || 0, t = [];
       if (m && m.belanja_modal !== ke.belanja_modal) t.push(`Pergeseran ini antara belanja modal dan non-modal. Pastikan ke PPKD dulu, karena pergeseran di luar pagu jenis belanja DPA tidak cukup dilakukan secara internal (Permendagri 79/2018 Pasal 61).`);
@@ -94,7 +94,7 @@ async function gambarUlang(wadah, daftar, ulang) {
       ${ajukan ? `<p class="total">Nilai yang diajukan: <span class="ul-total">${rp(u.nilai_baru)}</span></p>
         <label>Penyesuaian <span class="kecil">(wajib bila jumlah atau spesifikasi diubah)</span><textarea class="ul-sesuai">${esc(u.penyesuaian)}</textarea></label>
         <label>Hasil telaah Perencana <span class="wajib">*</span><textarea class="ul-telaah">${esc(u.telaah || 'anggaran tersedia dan mencukupi')}</textarea></label>
-        <p class="kecil">Kalimat ini masuk ke catatan yang dibaca KPA. Bila jumlah atau spesifikasi berubah, pemohon diminta menyetujui dulu sebelum PPTK dan KPA.</p>
+        <p class="kecil">Kalimat ini masuk ke catatan yang dibaca KPA.</p><details class="jelas"><summary>Penjelasan</summary><div>Bila jumlah atau spesifikasi berubah, pemohon diminta menyetujui dulu sebelum PPTK dan KPA.</div></details>
         <div class="baris-tombol"><button class="besar" data-terus>Ajukan untuk persetujuan ulang</button><button class="kedua-bahaya" data-balik>Kembalikan ke PPK…</button></div>`
       : u.giliran ? `<label>Catatan (wajib bila dikembalikan)<textarea class="ul-catatan"></textarea></label><div class="baris-tombol"><button class="besar" data-setuju>${u.status === 'menunggu_kapus' ? 'Setujui kembali (terbitkan surat pengganti)' : 'Setujui'}</button><button class="kedua-bahaya" data-balik>Kembalikan ke Perencana</button></div>` : ''}`)}</div>`;
   }).join('') + (lama.length ? `<details class="kartu lipat"><summary><b>Riwayat persetujuan ulang</b> <span class="kecil">(${lama.length})</span></summary>${lama.map(u => `<p class="kecil"><b>${esc(u.nomor_paket)}</b>, ${TAHAP_ULANG[u.status]} ${waktu(u.selesai_pada)}${u.catatan_kembali ? '. Catatan: ' + esc(u.catatan_kembali) : ''}</p>${naskahUlang(u)}`).join('')}</details>` : '');
@@ -134,24 +134,44 @@ const PPN = { persen: 11 };
 async function ambilPpn() { PPN.persen = Number(await rpc('ppn_bawaan')) || 0; }
 // Harga satuan yang setara: termasuk PPN dan bagian ongkos kirim (sama dengan harga_banding di basis data)
 const hargaBanding = (t, jumlah) => Number(t.harga) * (t.ppn_termasuk === false ? 1 + PPN.persen / 100 : 1) + (Number(t.ongkir) || 0) / (Number(jumlah) || 1);
+// Satu harga satu baris seperti Excel (v23). Pajak, ongkos kirim, dan tanggal cek ada di "Rincian".
+const kepalaTemuan = acuan => `<div class="kepala-temuan" aria-hidden="true"><span>Nama produk atau pekerjaan</span><span>Sumber</span><span>Penyedia atau toko</span><span>Harga satuan (Rp)</span><span>Tautan produk</span><span>${acuan}</span><span></span><span></span></div>`;
 const barisTemuan = (t = {}, teksAcuan = 'Calon penyedia') => `<div class="baris-temuan">
-  <label class="penuh">Nama produk atau pekerjaan<input class="t-produk" maxlength="300" value="${esc(t.produk)}"></label>
-  <label>Sumber harga<select class="t-sumber"><option value="inaproc">Katalog INAPROC</option><option value="lain" ${t.sumber === 'lain' ? 'selected' : ''}>E-commerce atau penawaran penyedia</option></select></label><label>Nama penyedia atau toko<input class="t-penyedia" maxlength="200" value="${esc(t.penyedia)}"></label>
-  <label>Harga satuan (Rp)<input class="t-harga" type="number" min="1" step="any" value="${esc(t.harga)}"></label><label>Pajak<select class="t-ppn"><option value="ya">Sudah termasuk PPN</option><option value="tidak" ${t.ppn_termasuk === false ? 'selected' : ''}>Belum termasuk PPN</option></select></label>
-  <label>Ongkos kirim seluruhnya (Rp)<input class="t-ongkir" type="number" min="0" step="any" value="${Number(t.ongkir) ? esc(Number(t.ongkir)) : ''}" placeholder="kosongkan bila tidak ada"></label><label>Tanggal cek<input class="t-dicek_tanggal" type="date" max="${isoHariIni()}" value="${esc(t.dicek_tanggal || isoHariIni())}"></label>
-  <label class="penuh">Tautan produk<input class="t-tautan" type="url" value="${esc(t.tautan)}" placeholder="tempel tautan halaman produk, https://…"></label>
-  <div class="penuh baris-tombol"><label class="centang"><input type="checkbox" class="t-acuan" ${t.acuan ? 'checked' : ''}> ${teksAcuan}</label><label class="centang"><input type="checkbox" class="t-tidak" ${t.layak === false ? 'checked' : ''}> Jangan dihitung</label>
-    <input class="t-alasan" maxlength="500" value="${esc(t.alasan_tidak_layak)}" placeholder="alasan, mis. spesifikasi berbeda" aria-label="Alasan tidak dihitung" ${t.layak === false ? '' : 'hidden'}><button type="button" class="kedua-bahaya kecil-tombol" data-hapus-temuan>Hapus</button></div></div>`;
+  <label class="sel-produk"><span class="tj">Nama produk atau pekerjaan</span><input class="t-produk" maxlength="300" value="${esc(t.produk)}"></label>
+  <label><span class="tj">Sumber harga</span><select class="t-sumber"><option value="inaproc">INAPROC</option><option value="lain" ${t.sumber === 'lain' ? 'selected' : ''}>Luar INAPROC</option></select></label>
+  <label class="sel-penyedia"><span class="tj">Nama penyedia atau toko</span><input class="t-penyedia" maxlength="200" value="${esc(t.penyedia)}"></label>
+  <label><span class="tj">Harga satuan (Rp)</span><input class="t-harga" type="number" min="1" step="any" value="${esc(t.harga)}"></label>
+  <label class="sel-tautan"><span class="tj">Tautan produk</span><input class="t-tautan" type="url" value="${esc(t.tautan)}" placeholder="https://…"></label>
+  <label class="centang sel-acuan"><input type="checkbox" class="t-acuan" ${t.acuan ? 'checked' : ''}><span class="tj">${teksAcuan}</span></label>
+  <button type="button" class="kedua kecil-tombol t-rinci" aria-expanded="false">Rincian</button><button type="button" class="kedua-bahaya kecil-tombol t-hapus" data-hapus-temuan aria-label="Hapus harga ini" title="Hapus harga ini">×</button>
+  <div class="t-catatan"></div>
+  <div class="rinci-temuan" hidden><label>Pajak<select class="t-ppn"><option value="ya">Sudah termasuk PPN</option><option value="tidak" ${t.ppn_termasuk === false ? 'selected' : ''}>Belum termasuk PPN</option></select></label>
+    <label>Ongkos kirim seluruhnya (Rp)<input class="t-ongkir" type="number" min="0" step="any" value="${Number(t.ongkir) ? esc(Number(t.ongkir)) : ''}" placeholder="kosongkan bila tidak ada"></label>
+    <label>Tanggal cek<input class="t-dicek_tanggal" type="date" max="${isoHariIni()}" value="${esc(t.dicek_tanggal || isoHariIni())}"></label>
+    <div class="t-abaikan"><label class="centang"><input type="checkbox" class="t-tidak" ${t.layak === false ? 'checked' : ''}> Jangan dihitung</label>
+    <input class="t-alasan" maxlength="500" value="${esc(t.alasan_tidak_layak)}" placeholder="alasan, mis. spesifikasi berbeda" aria-label="Alasan tidak dihitung" ${t.layak === false ? '' : 'hidden'}></div></div></div>`;
+function bukaRinci(el, buka) { $('.rinci-temuan', el).hidden = !buka; $('.t-rinci', el).setAttribute('aria-expanded', !!buka); catatRinci(el); }
+// Isian yang terlipat tetap disebut di bawah barisnya bila berbeda dari biasanya
+function catatRinci(el) {
+  const v = n => $('.t-' + n, el).value.trim(), c = [];
+  if (v('ppn') === 'tidak') c.push('belum termasuk PPN');
+  if (Number(v('ongkir'))) c.push('ongkos kirim ' + rp(v('ongkir')));
+  if (v('dicek_tanggal') && v('dicek_tanggal') !== isoHariIni()) c.push('dicek ' + tgl(v('dicek_tanggal')));
+  if ($('.t-tidak', el).checked) c.push('tidak dihitung' + (v('alasan') ? ': ' + v('alasan') : ''));
+  $('.t-catatan', el).textContent = $('.rinci-temuan', el).hidden ? c.join(' · ') : '';
+}
 const jumlahItem = i => Number(i.jumlah_disetujui ?? i.jumlah_diminta);
-const isianTemuan = (item, temuan, { judul = 'Survei harga per barang', ket = 'Isi 3 sampai 5 harga untuk setiap barang, dari INAPROC, e-commerce, atau penawaran penyedia. Satu atau dua harga boleh bila alasannya ditulis.', acuan = 'Calon penyedia', minimal = 3 } = {}) => `<h4>${judul}</h4><p class="kecil">${ket}</p>
+const isianTemuan = (item, temuan, { judul = 'Survei harga per barang', ket = 'Isi 3 sampai 5 harga untuk setiap barang. Satu atau dua harga boleh bila alasannya ditulis.', acuan = 'Calon penyedia', minimal = 3 } = {}) => `<h4>${judul}</h4>${ket ? `<p class="kecil">${ket}</p>` : ''}<details class="jelas"><summary>Cara mengisi</summary><div>Satu baris untuk satu harga. Pajak, ongkos kirim, tanggal cek, dan pilihan "Jangan dihitung" ada di tombol Rincian. Kalau tidak dibuka, harganya dianggap sudah termasuk PPN, tanpa ongkos kirim, dan dicek hari ini. Baris yang kosong tidak ikut disimpan.</div></details>
   ${item.map(i => { const t = temuan.filter(x => x.item_id === i.id); return `<div class="temuan-barang" data-item="${i.id}" data-acuan="${esc(acuan)}" data-minimal="${minimal}"><b>${esc(i.nama)}</b> <span class="kecil">${angka(jumlahItem(i))} ${esc(i.satuan)}${Number(i.harga_satuan) ? ` · perkiraan ${rp(i.harga_satuan)}` : ''}${i.spesifikasi ? ' · ' + esc(i.spesifikasi) : ''}</span>
-    <div class="daftar-temuan">${t.map(x => barisTemuan(x, acuan)).join('')}</div><button type="button" class="kedua kecil-tombol" data-tambah-temuan>+ Tambah harga</button><div class="ringkas-harga kecil"></div></div>`; }).join('')}`;
+    ${kepalaTemuan(acuan)}<div class="daftar-temuan">${[...t, ...Array(Math.max(0, minimal - t.length)).fill({})].map(x => barisTemuan(x, acuan)).join('')}</div><button type="button" class="kedua kecil-tombol" data-tambah-temuan>+ Tambah harga</button><div class="ringkas-harga kecil"></div></div>`; }).join('')}`;
 function pasangTemuan(wadah, berubah = () => { }) {
   wadah.querySelectorAll('.temuan-barang').forEach(b => {
     const daftar = $('.daftar-temuan', b), tambah = $('[data-tambah-temuan]', b);
     const batas = () => { tambah.hidden = daftar.children.length >= 5; };
     tambah.onclick = () => { daftar.insertAdjacentHTML('beforeend', barisTemuan({}, b.dataset.acuan)); batas(); $('.baris-temuan:last-child .t-produk', daftar).focus(); berubah(); };
-    daftar.addEventListener('click', e => { if (e.target.closest('[data-hapus-temuan]')) { e.target.closest('.baris-temuan').remove(); batas(); berubah(); } });
+    daftar.querySelectorAll('.baris-temuan').forEach(catatRinci);
+    daftar.addEventListener('click', e => { const r = e.target.closest('.t-rinci'); if (r) { const el = r.closest('.baris-temuan'); bukaRinci(el, $('.rinci-temuan', el).hidden); }
+      if (e.target.closest('[data-hapus-temuan]')) { e.target.closest('.baris-temuan').remove(); batas(); berubah(); } });
     daftar.addEventListener('change', e => {
       if (e.target.matches('.t-acuan') && e.target.checked) daftar.querySelectorAll('.t-acuan').forEach(x => { if (x !== e.target) x.checked = false; });
       if (e.target.matches('.t-tidak')) $('.t-alasan', e.target.closest('.baris-temuan')).hidden = !e.target.checked;
@@ -169,7 +189,7 @@ function bacaTemuan(wadah) {
   for (const el of wadah.querySelectorAll('.baris-temuan')) {
     const t = bacaBaris(el);
     if (![t.produk, t.penyedia, t.harga, t.tautan].some(Boolean)) continue;
-    const salah = (n, teks) => { $('.t-' + n, el).focus(); pesan(teks, true); return null; };
+    const salah = (n, teks) => { if ($('.t-' + n, el).closest('.rinci-temuan')) bukaRinci(el, true); $('.t-' + n, el).focus(); pesan(teks, true); return null; };
     if (!t.produk) return salah('produk', 'Isi nama produk atau pekerjaan pada survei harga.');
     if (t.sumber === 'lain' && !t.penyedia) return salah('penyedia', 'Tulis nama penyedia atau toko untuk harga di luar INAPROC.');
     if (t.harga && !(Number(t.harga) > 0)) return salah('harga', 'Harga satuan harus lebih dari 0.');
@@ -204,10 +224,10 @@ async function gambarPenetapan(wadah, { k, item, temuan, usulan, harga, bisa, ul
   const u = new Map(usulan.map(x => [x.item_id, x])), h = new Map(harga.map(x => [x.item_id, Number(x.harga)]));
   const awal = i => h.get(i.id) ?? (u.get(i.id)?.usulan != null ? Number(u.get(i.id).usulan) : ''), adaNilai = k.nilai_hps != null && item.every(i => h.has(i.id));
   if (!bisa) {
-    wadah.innerHTML = adaNilai || k.nilai_hps ? kotak('2. Penetapan harga', `<p class="tanda-simpan">✓ Ditetapkan PPK ${tgl(k.tanggal_hps)}</p>${isiTabel([['Nilai yang ditetapkan', rp(k.nilai_hps)], ['Nilai yang disetujui KPA', rp(k.nilai_perkiraan)], ['Alasan', esc(k.alasan_harga), true]])}`, 'PPK') : kotak('2. Penetapan harga', '<p class="kecil">Belum ditetapkan PPK.</p>', 'PPK');
+    wadah.innerHTML = adaNilai || k.nilai_hps ? kotak('2. Tetapkan harga', `<p class="tanda-simpan">✓ Ditetapkan PPK ${tgl(k.tanggal_hps)}</p>${isiTabel([['Nilai yang ditetapkan', rp(k.nilai_hps)], ['Nilai yang disetujui KPA', rp(k.nilai_perkiraan)], ['Alasan', esc(k.alasan_harga), true]])}`, 'PPK') : kotak('2. Tetapkan harga', '<p class="kecil">Belum ditetapkan PPK.</p>', 'PPK');
     return;
   }
-  wadah.innerHTML = kotak('2. Penetapan harga', `<p class="kecil">${JELAS_USULAN} PPK boleh mengubahnya dengan alasan.</p>
+  wadah.innerHTML = kotak('2. Tetapkan harga', `<p class="kecil">${JELAS_USULAN} PPK boleh mengubahnya dengan alasan.</p>
     <table class="tabel-kartu tabel-harga"><thead><tr><th>Barang/jasa</th><th class="angka">Jumlah</th><th class="angka">Rata-rata</th><th class="angka">Tertinggi</th><th class="angka">Usulan</th><th class="angka">Harga ditetapkan</th></tr></thead><tbody>${item.map(i => { const x = u.get(i.id) || {}; return `<tr><td data-label="Barang/jasa"><div>${esc(i.nama)}<div class="kecil">${x.pembanding || 0} harga pembanding</div></div></td><td class="angka" data-label="Jumlah">${angka(i.jumlah_disetujui)} ${esc(i.satuan)}</td>
       <td class="angka" data-label="Rata-rata">${x.rata != null ? rp(Math.round(x.rata)) : '-'}</td><td class="angka" data-label="Tertinggi">${x.tertinggi != null ? rp(Math.round(x.tertinggi)) : '-'}</td><td class="angka" data-label="Usulan">${x.usulan != null ? rp(x.usulan) : '-'}</td>
       <td class="angka" data-label="Harga ditetapkan"><input class="h-item" data-item="${i.id}" type="number" min="1" step="any" value="${esc(awal(i))}" aria-label="Harga ditetapkan ${esc(i.nama)}"></td></tr>`; }).join('')}</tbody></table>
@@ -215,7 +235,7 @@ async function gambarPenetapan(wadah, { k, item, temuan, usulan, harga, bisa, ul
     <div class="grid"><label>Tanggal penetapan <span class="wajib">*</span><input type="date" id="h-tgl" max="${isoHariIni()}" value="${esc(k.tanggal_hps || isoHariIni())}"></label>
       <label>PPN<select id="h-ppn"><option value="ya">Harga di atas sudah termasuk PPN ${angka(PPN.persen)}%</option><option value="tidak" ${k.hps_ppn === false ? 'selected' : ''}>Tidak dikenai PPN</option></select></label>
       <label class="penuh">Alasan <span class="kecil">(wajib bila berbeda dari usulan atau belum ada survei)</span><textarea id="h-alasan">${esc(k.alasan_harga)}</textarea></label></div>
-    <button id="h-simpan" class="besar">Tetapkan harga</button>`, 'PPK');
+    <div class="aksi-utama"><button id="h-simpan" class="besar">Tetapkan harga</button></div>`, 'PPK');
   const isian = [...wadah.querySelectorAll('.h-item')], tombol = $('#h-simpan'), total = () => isian.reduce((t, x) => t + (+x.value || 0) * jumlahItem(item.find(i => i.id === x.dataset.item)), 0);
   const hitung = () => {
     const t = total(), lewat = t > Number(k.nilai_perkiraan), ingat = [];
@@ -231,7 +251,7 @@ async function gambarPenetapan(wadah, { k, item, temuan, usulan, harga, bisa, ul
     if (lewat && !confirm('Nilai melebihi yang disetujui KPA. Ajukan persetujuan ulang? Paket akan tertahan sampai KPA menyetujui kembali.')) return;
     if (!await sebelum()) return;
     const st = await rpc('ppk_tetapkan_harga', { p_paket: k.id, p_harga: Object.fromEntries(isian.map(x => [x.dataset.item, +x.value || 0])), p_alasan: $('#h-alasan').value.trim(), p_tanggal: $('#h-tgl').value || null, p_ppn: $('#h-ppn').value === 'ya', p_ajukan_ulang: lewat });
-    setNotis(st === 'persetujuan_ulang' ? 'Paket diajukan untuk persetujuan ulang. Sekarang ditelaah Perencana.' : '✓ Harga sudah ditetapkan. Dokumennya bisa diunduh di tab HPS & dokumen.', st === 'persetujuan_ulang' ? 'kuning' : 'hijau'); ulang();
+    setNotis(st === 'persetujuan_ulang' ? 'Paket diajukan untuk persetujuan ulang. Sekarang ditelaah Perencana.' : '✓ Harga sudah ditetapkan. Dokumennya bisa diunduh di tab HPS & spesifikasi. Berikutnya, lengkapi metode dan kode RUP.', st === 'persetujuan_ulang' ? 'kuning' : 'hijau'); ulang();
   });
   if (adaNilai) tampilTersimpan(wadah, isiTabel([['Nilai yang ditetapkan', rp(k.nilai_hps)], ['Tanggal', tgl(k.tanggal_hps)], ['Nilai yang disetujui KPA', rp(k.nilai_perkiraan)], ['Alasan', esc(k.alasan_harga), true]]), null, ulang, 'Harga sudah ditetapkan');
 }
@@ -260,8 +280,8 @@ async function gambarDokumen(wadah, { k, item, temuan, harga, keperluan, ulang }
   wadah.innerHTML = kotak('Dokumen untuk paket ini', `<p class="kecil">${k.metode ? `Menurut cara beli <b>${esc(NAMA_METODE[k.metode])}</b> dan nilai ${rp(k.nilai_hps ?? k.nilai_perkiraan)}.` : `Metode belum dipilih, jadi daftar ini memakai batas pengadaan selain E-Purchasing.`}</p>
     <ul class="daftar-dok"><li><div><b>HPS (Excel)</b> <span class="label ${wajib ? 'kuning' : ''}">${wajib ? 'wajib' : 'tidak wajib'}</span><div class="kecil">Lembar HPS dan Referensi Harga, ditandatangani PPK.${ep && wajib && lengkap ? ` Diunggah ke INAPROC dari akun <b>${akun}</b> (nilai HPS ${akun === 'PPK' ? 'di atas' : 'sampai dengan'} Rp200 juta).` : ''} ${wajib ? '' : `HPS wajib untuk E-Purchasing di atas Rp100 juta dan cara lain di atas Rp10 juta.`}</div></div>${lengkap ? '<button id="d-xlsx" class="' + (wajib ? '' : 'kedua') + '">Unduh HPS</button>' : belum}</li>
     <li><div><b>Dokumen Persiapan Pengadaan (Word)</b><div class="kecil">Spesifikasi teknis dan tabel referensi harga dalam satu berkas, ditandatangani PPK.${ep ? ' Bisa ikut diunggah ke INAPROC.' : ''}</div></div>${lengkap ? '<button id="d-docx">Unduh Word</button>' : belum}</li>
-    <li><div><b>Lampiran Spesifikasi</b><div class="kecil">Rincian volume, harga, PPN, dan total menurut Format 3 SE Sekda 84/SE/2019. Ikut tercetak bersama Surat PPK kepada PP.</div></div><span class="kecil">Otomatis di tab Surat</span></li></ul>`) +
-    `<details class="kartu lipat" id="d-isi"><summary><b>Isi spesifikasi teknis</b> <span class="kecil">(${k.spek_teknis ? 'sudah disesuaikan' : 'masih naskah bawaan'})</span></summary><p class="kecil">Naskah bawaan sudah siap pakai. Sesuaikan bila perlu; satu baris pada Tujuan, Dasar hukum, Ruang lingkup, dan Persyaratan penyedia menjadi satu butir. Bagian 7 diambil dari daftar barang.</p>
+    <li><div><b>Lampiran Spesifikasi</b><div class="kecil">Rincian volume, harga, PPN, dan total menurut Format 3 SE Sekda 84/SE/2019. Ikut tercetak bersama Surat PPK kepada PP.</div></div><span class="kecil">Otomatis di tab Dokumen</span></li></ul>`) +
+    `<details class="kartu lipat" id="d-isi"><summary><b>Isi spesifikasi teknis</b> <span class="kecil">(${k.spek_teknis ? 'sudah disesuaikan' : 'masih naskah bawaan'})</span></summary><p class="kecil">Naskah bawaan sudah siap pakai.</p><details class="jelas"><summary>Penjelasan</summary><div>Sesuaikan bila perlu; satu baris pada Tujuan, Dasar hukum, Ruang lingkup, dan Persyaratan penyedia menjadi satu butir. Bagian 7 diambil dari daftar barang.</div></details>
     <div class="grid"><label>Kegiatan<input data-sp="kegiatan" value="${esc(spek.kegiatan)}"></label><label>Lokasi<input data-sp="lokasi" value="${esc(spek.lokasi)}"></label><label>Tanggal dokumen<input type="date" data-sp="tanggal" value="${esc(spek.tanggal)}"></label>
     ${BAGIAN_SPEK.map(([a, t], n) => a === 'barang' ? '' : `<label class="penuh">${n + 1}. ${t}<textarea data-sp="${a}" data-ingat="1" rows="${DAFTAR_SPEK.includes(a) ? 4 : 3}">${esc(spek[a])}</textarea></label>`).join('')}</div>${bisa ? '<button id="d-simpan">Simpan isi</button>' : ''}</details>`;
   const baca = () => Object.fromEntries([...wadah.querySelectorAll('[data-sp]')].map(x => [x.dataset.sp, x.value.trim()]));
@@ -414,16 +434,19 @@ function pasangMintaHarga(id, tombol, ulang) {
     await rpc('perencana_minta_harga', { p_id: id, p_catatan: c.trim() || null }); setNotis('Formulir ditahan dan dikirim ke PP untuk diisi harga penawarannya.', 'kuning'); ulang();
   });
 }
+async function panelAnggaranFormulir(f, item, ulang) {
+  const m = new Map(); item.filter(i => i.mata_anggaran_id).forEach(i => m.set(i.mata_anggaran_id, (m.get(i.mata_anggaran_id) || 0) + jumlahItem(i) * Number(i.harga_satuan)));
+  await panelAnggaran($('#anggaran'), m, { formulir: f.id, ulang: ['menunggu_perencana', 'ditahan'].includes(f.status) ? ulang : null });
+}
 async function bagianTambahanFormulir({ f, item, giliran, peranLangkah, ulang }) {
   const pp = punya('pp') || punya('tenaga_pendukung_pp'), dalamParaf = (f.status || '').startsWith('menunggu_');
   // Ketersediaan anggaran untuk para pemeriksa
   if (['perencana', 'pptk', 'ka_tu', 'kapus', 'ppk', 'admin'].some(punya) && (dalamParaf || f.status === 'ditahan')) {
-    const m = new Map(); item.filter(i => i.mata_anggaran_id).forEach(i => m.set(i.mata_anggaran_id, (m.get(i.mata_anggaran_id) || 0) + jumlahItem(i) * Number(i.harga_satuan)));
-    await panelAnggaran($('#anggaran'), m, { formulir: f.id, ulang: ['menunggu_perencana', 'ditahan'].includes(f.status) ? ulang : null });
+    await panelAnggaranFormulir(f, item, ulang);
   }
   // Sifat mendesak disahkan Ka TU (atau Kapus bila Ka TU sendiri pemohonnya)
   if (f.mendesak && !f.mendesak_putusan && dalamParaf && (punya('ka_tu') || punya('kapus')) && ((giliran && peranLangkah === 'ka_tu') || (await rpc('daftar_kerja')).some(d => d.id === f.id && d.kelompok === 'sahkan_mendesak' && d.giliran))) {
-    $('#aksi-lain').insertAdjacentHTML('beforeend', kotak('Pengesahan sifat mendesak', `<p>Alasan pemohon: ${esc(f.alasan_mendesak || '(belum ditulis)')}</p><p class="kecil">Bila disahkan, PP bisa menyurvei harga lebih awal. Paraf tetap lengkap, dan pesanan tetap menunggu cek pagu serta persetujuan Kapus.</p>
+    $('#aksi-lain').insertAdjacentHTML('beforeend', kotak('Pengesahan sifat mendesak', `<p>Alasan pemohon: ${esc(f.alasan_mendesak || '(belum ditulis)')}</p><details class="jelas"><summary>Akibat bila disahkan</summary><div>Bila disahkan, PP bisa menyurvei harga lebih awal. Paraf tetap lengkap, dan pesanan tetap menunggu cek pagu serta persetujuan Kapus.</div></details>
       <label>Catatan (wajib bila tidak disahkan)<textarea id="cat-mendesak"></textarea></label><div class="baris-tombol"><button id="sah-ya">Sahkan mendesak</button><button class="kedua" id="sah-tidak">Tidak disahkan</button></div>`, 'Ka TU'));
     $('#aksi-lain').lastElementChild.classList.add('sorot');
     const putus = async ya => { const c = $('#cat-mendesak').value.trim(); if (!ya && !c) return pesan('Tulis alasan tidak mengesahkan.', true); await rpc('putuskan_mendesak', { p_id: f.id, p_sah: ya, p_catatan: c || null }); setNotis(ya ? '✓ Sifat mendesak disahkan.' : 'Permintaan diproses seperti permintaan biasa.', ya ? 'hijau' : 'kuning'); ulang(); };
@@ -435,7 +458,7 @@ async function bagianTambahanFormulir({ f, item, giliran, peranLangkah, ulang })
   await ambilPpn();
   const temuan = item.length ? await q(sb.from('temuan_katalog').select('*').in('item_id', item.map(i => i.id)).order('urut')) : [];
   if (!(pp && (isiHarga || dini))) { if (temuan.length && f.status !== 'disetujui') $('#survei').innerHTML = kotak(f.harga_diisi_pada ? 'Harga penawaran dari PP' : 'Survei harga', tabelTemuan(item, temuan)); return; }
-  $('#aksi-lain').insertAdjacentHTML('beforeend', kotak(isiHarga ? 'Harga penawaran' : 'Survei harga lebih awal', `<div id="isian-pp">${isianTemuan(item, temuan, isiHarga ? { judul: 'Harga penawaran per pekerjaan', ket: 'Isi harga dari penyedia yang sudah memeriksa kerusakannya. Pilih satu harga yang dipakai di formulir untuk setiap pekerjaan; pembanding lain boleh ditambahkan.', acuan: 'Pakai harga ini di formulir' } : { ket: 'Permintaan ini sudah disahkan mendesak, jadi harganya bisa disurvei sambil menunggu paraf. Hasilnya terbawa ke paket setelah Kapus menyetujui.' })}</div>
+  $('#aksi-lain').insertAdjacentHTML('beforeend', kotak(isiHarga ? 'Harga penawaran' : 'Survei harga lebih awal', `<div id="isian-pp">${isianTemuan(item, temuan, isiHarga ? { judul: 'Harga penawaran per pekerjaan', ket: 'Isi harga dari penyedia yang sudah memeriksa kerusakannya. Pilih satu harga yang dipakai di formulir untuk setiap pekerjaan; pembanding lain boleh ditambahkan.', acuan: 'Pakai harga ini', minimal: 0 } : { ket: 'Permintaan ini sudah disahkan mendesak, jadi harganya bisa disurvei sambil menunggu paraf. Hasilnya terbawa ke paket setelah Kapus menyetujui.' })}</div>
     ${isiHarga ? '<label>Catatan untuk Perencana<textarea id="cat-harga" placeholder="mis. teknisi sudah memeriksa, kompresor perlu diganti"></textarea></label>' : ''}<button id="kirim-harga" class="besar">${isiHarga ? 'Simpan & kembalikan ke Perencana' : 'Simpan survei'}</button>`, 'PP / Tenaga Pendukung PP'));
   if (isiHarga || !temuan.length) $('#aksi-lain').lastElementChild.classList.add('sorot');
   pasangTemuan($('#isian-pp'));

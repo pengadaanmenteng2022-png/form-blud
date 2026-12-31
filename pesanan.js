@@ -1,5 +1,5 @@
-/* Pesanan sampai BAPP, penyedia, dan penggabungan mingguan (versi 13, 28 Des 2026).
-   Dimuat sebelum aplikasi.js dan memakai alat bantu di sana. Aturan dijaga di basis data (migrasi 0015). */
+/* Pesanan sampai BAPP, penyedia, dan penggabungan mingguan (versi 22, 30 Des 2026: PDF INAPROC, batas harga PPK, dan satu tombol terbitkan dokumen; versi 13: awal).
+   Dimuat sebelum aplikasi.js dan memakai alat bantu di sana. Aturan dijaga di basis data (migrasi 0015 dan 0044). */
 'use strict';
 
 const NAMA_BENTUK = { surat_pesanan: 'Surat Pesanan', inaproc: 'Pesanan INAPROC', spk: 'SPK', surat_perjanjian: 'Surat Perjanjian' };
@@ -22,79 +22,165 @@ function tekan(el, kerja) {
 }
 
 // ---------- bagian pesanan pada halaman paket ----------
-async function gambarPesanan(k, item, ulang) {
+// Mengembalikan daftar langkah yang sedang berjalan untuk kartu "Langkah Anda sekarang"
+async function gambarPesanan(k, item, ulang, suratPaket = [], harga = []) {
   const wadah = $('#pesanan');
-  if (!['pemilihan', 'kontrak', 'diterima', 'selesai'].includes(k.status)) return;
+  if (!['pemilihan', 'kontrak', 'diterima', 'selesai'].includes(k.status)) return [];
   const kontrak = await q(sb.from('kontrak').select('*, penyedia(*), kontrak_item(*), pemeriksaan(*, pemeriksaan_item(*), pemeriksa:pegawai(nama)), penilaian_kinerja(*), surat(id,jenis,nomor,tanggal,status,alasan_batal,ttd_basah_pada,pemeriksaan_id,sumber)')
     .eq('paket_id', k.id).order('dibuat_pada'));
   const aktif = kontrak.filter(c => c.status !== 'batal');
-  const [bentuk, info] = await Promise.all([rpc('bentuk_kontrak', { p_paket: k.id }),
+  const [bentuk, pembuat, info] = await Promise.all([rpc('bentuk_kontrak', { p_paket: k.id }), rpc('pemesan', { p_paket: k.id }),
     Promise.all(aktif.map(async c => [c.id, { ...(await rpc('dokumen_wajib', { p_kontrak: c.id })), belum: await rpc('surat_belum_ttd', { p_kontrak: c.id }) }]))]);
   const wajib = Object.fromEntries(info);
   const dipesan = {};
   aktif.forEach(c => c.kontrak_item.forEach(x => { dipesan[x.item_id] = (dipesan[x.item_id] || 0) + Number(x.jumlah); }));
   const sisa = item.map(i => ({ ...i, sisa: Number(i.jumlah_disetujui) - (dipesan[i.id] || 0) })).filter(i => i.sisa > 0);
-  const pembuat = bentuk === 'surat_pesanan' ? 'pp' : 'ppk';
   const bolehBuat = sisa.length && !k.sisa_ditutup_alasan && ['pemilihan', 'kontrak'].includes(k.status);
-  wadah.innerHTML = `${aktif.map(c => kartuKontrak(c, item, wajib[c.id])).join('')}
-    ${bolehBuat ? `<div id="buat-pesanan">${punya(pembuat) ? '' : kotak('4. Pesanan ke penyedia', `<p class="kecil">Menunggu ${bentuk === 'surat_pesanan' ? 'Pejabat Pengadaan membuat Surat Pesanan' : 'PPK mencatat ' + esc(NAMA_BENTUK[bentuk])}${aktif.length ? ` untuk ${sisa.length} barang yang belum dipesan` : ''}.</p>`, NAMA_PERAN[pembuat])}</div>` : ''}
+  wadah.innerHTML = `${bolehBuat && !aktif.length ? '<div id="buat-pesanan"></div>' : ''}${aktif.map(c => kartuKontrak(c, item, wajib[c.id], suratPaket, pembuat)).join('')}${bolehBuat && aktif.length ? '<div id="buat-pesanan"></div>' : ''}
     ${bolehBuat && aktif.length && punya('ppk') ? kotak('Barang yang belum dipesan', `<p>${sisa.map(i => `${esc(i.nama)} (${angka(i.sisa)} ${esc(i.satuan)})`).join(', ')}</p>
       <button class="kedua" id="tutup-sisa">Tutup sisa (tidak jadi dibeli)</button>`, 'PPK') : ''}
     ${k.sisa_ditutup_alasan ? `<div class="notis kuning">Sisa barang tidak jadi dibeli: ${esc(k.sisa_ditutup_alasan)}</div>` : ''}
     ${kontrak.length > aktif.length ? `<details class="lipat kartu"><summary>Pesanan yang dibatalkan (${kontrak.length - aktif.length})</summary>${kontrak.filter(c => c.status === 'batal').map(c => `<p>${esc(c.nomor)} · ${esc(c.penyedia?.nama)} · ${esc(c.alasan_batal)}</p>`).join('')}</details>` : ''}`;
   aktif.forEach(c => pasangKontrak(c, item, wajib[c.id], ulang));
+  if ($('#cetak-semua')) $('#cetak-semua').innerHTML = aktif.map(c => bagianCetak(c, wajib[c.id], suratPaket)).join('');
   tekan($('#tutup-sisa'), async () => {
     const alasan = prompt('Alasan sisa barang tidak jadi dibeli?'); if (alasan === null) return;
     await rpc('tutup_sisa_pesanan', { p_paket: k.id, p_alasan: alasan }); setNotis('Sisa barang ditutup.', 'kuning'); ulang();
   });
-  if (bolehBuat && punya(pembuat)) await formPesanan(k, sisa, bentuk, aktif.length, ulang);
+  if (bolehBuat && punya(pembuat)) await formPesanan(k, sisa, bentuk, aktif, ulang, harga, pembuat, suratPaket.find(s => s.jenis === 'surat_ppk_pp' && s.status === 'terbit'));
+  const langkah = aktif.flatMap(c => langkahKontrak(c, wajib[c.id], suratPaket).map(x => ({ ...x, kontrak: c })));
+  if (bolehBuat) langkah[aktif.length ? 'push' : 'unshift']({ no: 5, peran: [pembuat], judul: aktif.length ? `Pesan ${sisa.length} barang yang belum dipesan` : bentuk === 'surat_pesanan' ? 'Buat Surat Pesanan' : bentuk === 'inaproc' ? 'Pesan di INAPROC, lalu catat di sini' : `Catat ${NAMA_BENTUK[bentuk]}`,
+    info: bentuk !== 'inaproc' ? '' : pembuat === 'pp' ? 'Nilainya sampai Rp200 juta, jadi Pejabat Pengadaan yang memesan di INAPROC.' : 'Nilainya di atas Rp200 juta, jadi PPK yang memesan di INAPROC.',
+    apa: bentuk === 'inaproc' ? `${pembuat === 'pp' ? 'Anda yang memesan, dengan akun PP, karena nilainya sampai Rp200 juta.' : 'Anda yang memesan, dengan akun PPK, karena nilainya di atas Rp200 juta.'} Setelah Surat Pesanannya terbit di INAPROC, unggah PDF-nya di bawah. Isiannya terisi sendiri.` : bentuk === 'surat_pesanan' ? 'Pilih penyedia dan isi harga hasil negosiasi. Nomor Surat Pesanan terbit otomatis.' : 'Pilih penyedia dan isi harga hasil negosiasi.',
+    cek: ['Nama penyedia sudah benar.', 'Jumlah dan harga setiap barang sudah sama dengan pesanan.', 'Total tidak melebihi harga yang ditetapkan PPK.'] });
+  return langkah;
 }
 
-async function formPesanan(k, sisa, bentuk, sudahAda, ulang) {
-  const [penyedia, atur, belanja] = await Promise.all([q(sb.from('penyedia').select('*').eq('aktif', true).order('nama')), q(sb.from('pengaturan').select('*').eq('kunci', 'ppn_persen')),
+async function formPesanan(k, sisa, bentuk, aktif, ulang, harga, pembuat, suratPpk) {
+  let [penyedia, atur, belanja] = await Promise.all([q(sb.from('penyedia').select('*').eq('aktif', true).order('nama')), q(sb.from('pengaturan').select('*').eq('kunci', 'ppn_persen')),
     q(sb.from('kontrak').select('penyedia_id,nilai_total,paket!inner(mata_anggaran_id)').neq('status', 'batal').eq('paket.mata_anggaran_id', k.mata_anggaran_id))]);
-  const luar = bentuk === 'inaproc';
-  $('#buat-pesanan').innerHTML = kotak(`4. ${bentuk === 'surat_pesanan' ? 'Buat Surat Pesanan' : 'Catat ' + NAMA_BENTUK[bentuk]}`, `
-    ${sudahAda ? '<div class="notis kuning">Paket ini sudah punya pesanan. Satu surat PPK diusahakan untuk satu toko, jadi buat pesanan tambahan hanya bila memang terpaksa.</div>' : ''}
-    ${['spk', 'surat_perjanjian'].includes(bentuk) ? `<p class="kecil">Nomor terbit di sini. Naskah ${esc(NAMA_BENTUK[bentuk])} masih disusun di luar sistem.</p>` : ''}
-    <div class="grid"><label>Penyedia <span class="wajib">*</span><select id="k-penyedia"><option value="">(pilih)</option>${penyedia.map(p => `<option value="${p.id}">${esc(p.nama)}</option>`).join('')}</select><a class="kecil" href="#/penyedia">+ Tambah atau ubah penyedia</a></label>
+  const luar = bentuk === 'inaproc', tetap = new Map(harga.map(h => [h.item_id, Number(h.harga)])), sudahDipesan = aktif.reduce((t, c) => t + Number(c.nilai_total), 0);
+  const hargaAwal = i => tetap.get(i.id) ?? Number(i.harga_satuan);
+  let pdf = null;
+  $('#buat-pesanan').innerHTML = kotak(`5. ${bentuk === 'surat_pesanan' ? 'Buat Surat Pesanan' : 'Catat ' + NAMA_BENTUK[bentuk]}`, `
+    ${aktif.length ? '<div class="notis kuning">Paket ini sudah punya pesanan. Satu surat PPK diusahakan untuk satu toko, jadi buat pesanan tambahan hanya bila memang terpaksa.</div>' : ''}
+    ${luar ? `<div class="unggah"><label for="k-pdf"><b>Unggah PDF Surat Pesanan dari INAPROC</b></label><input id="k-pdf" type="file" accept="application/pdf,.pdf">
+      <p class="kecil">Nomor, tanggal, penyedia, jumlah, dan harga terisi dari PDF.</p><details class="jelas"><summary>Penjelasan</summary><div>Berkasnya hanya dibaca di perangkat ini dan tidak disimpan di SAPI. Kalau PDF-nya belum ada, isi sendiri di bawah.</div></details><div id="k-hasil-pdf"></div></div>` : ''}
+    ${['spk', 'surat_perjanjian'].includes(bentuk) ? `<p class="kecil">Nomor terbit di sini. Naskah ${esc(NAMA_BENTUK[bentuk])} masih disusun sendiri, belum dibuatkan SAPI.</p>` : ''}
+    <div class="grid"><label>Penyedia <span class="wajib">*</span><select id="k-penyedia"></select><button type="button" class="tautan kecil" id="k-tambah">+ Penyedia belum ada di daftar</button></label>
     ${luar ? `<label>Nomor pesanan INAPROC <span class="wajib">*</span><input id="k-nomor"></label><label>Tanggal pesanan INAPROC <span class="wajib">*</span><input id="k-tanggal" type="date" max="${isoHariIni()}"></label>` : ''}
     <label>Batas selesai <span class="wajib">*</span><input id="k-batas" type="date" ${luar ? '' : `min="${isoHariIni()}"`}></label>
-    <label id="wadah-ppn" hidden>PPN (%)<input id="k-ppn" type="number" step="any" min="0" max="20" value="${esc(atur[0]?.nilai || '')}"></label>
-    <label>Tautan berkas (folder Drive pengadaan)<input id="k-tautan" placeholder="https://…"></label>
-    <label class="penuh">Alamat kirim<input id="k-alamat" value="Puskesmas Menteng, Jalan Pegangsaan Barat Nomor 14, Jakarta Pusat"></label></div>
+    <label id="wadah-ppn" hidden>PPN (%)<input id="k-ppn" type="number" step="any" min="0" max="20" value="${esc(atur[0]?.nilai || '')}"></label></div>
+    <div id="k-data-penyedia"></div>
     <table class="tabel-kartu"><thead><tr><th>Barang/jasa</th><th class="angka">Belum dipesan</th><th>Jumlah dipesan</th><th>Harga akhir per satuan (termasuk pajak)</th><th class="angka">Total</th></tr></thead><tbody>
-    ${sisa.map(i => `<tr data-item="${i.id}"><td data-label="Barang">${esc(i.nama)}<br><span class="kecil">${esc(i.spesifikasi)}</span></td><td class="angka" data-label="Belum dipesan">${angka(i.sisa)} ${esc(i.satuan)}</td>
-      <td data-label="Jumlah"><input class="j" type="number" step="any" min="0" max="${i.sisa}" value="${i.sisa}" aria-label="Jumlah ${esc(i.nama)}"></td><td data-label="Harga akhir"><input class="h" type="number" step="any" min="0" value="${esc(Number(i.harga_satuan))}" aria-label="Harga ${esc(i.nama)}"></td><td class="angka t" data-label="Total"></td></tr>`).join('')}</tbody></table>
+    ${sisa.map(i => `<tr data-item="${i.id}"><td data-label="Barang"><div>${esc(i.nama)}<br><span class="kecil">${esc(i.spesifikasi)}</span><div class="dari-pdf"></div></div></td><td class="angka" data-label="Belum dipesan">${angka(i.sisa)} ${esc(i.satuan)}</td>
+      <td data-label="Jumlah"><input class="j" type="number" step="any" min="0" max="${i.sisa}" value="${i.sisa}" aria-label="Jumlah ${esc(i.nama)}"></td><td data-label="Harga akhir"><div><input class="h" type="number" step="any" min="0" value="${esc(hargaAwal(i))}" aria-label="Harga ${esc(i.nama)}">${tetap.has(i.id) ? `<span class="kecil">harga PPK ${rp(tetap.get(i.id))}</span>` : ''}</div></td><td class="angka t" data-label="Total"></td></tr>`).join('')}</tbody></table>
     <p class="kecil">Isi 0 untuk barang yang tidak dipesan ke toko ini.</p><p class="total" id="k-total"></p><div id="k-ingat"></div>
-    <button class="besar" id="k-simpan">${bentuk === 'surat_pesanan' ? 'Terbitkan Surat Pesanan' : 'Simpan'}</button>`, NAMA_PERAN[bentuk === 'surat_pesanan' ? 'pp' : 'ppk']);
-  $('#buat-pesanan').firstElementChild.classList.add('sorot');
+    <details class="lipat"><summary class="kecil">Alamat kirim dan tautan berkas (boleh dilewati)</summary><div class="grid"><label class="penuh">Alamat kirim<input id="k-alamat" value="Puskesmas Menteng, Jalan Pegangsaan Barat Nomor 14, Jakarta Pusat"></label>
+    <label class="penuh">Tautan berkas (folder Drive pengadaan)<input id="k-tautan" placeholder="https://…"></label></div></details>
+    <button class="besar" id="k-simpan">${bentuk === 'surat_pesanan' ? 'Terbitkan Surat Pesanan' : 'Simpan pesanan'}</button>
+    ${aktif.length ? '' : `<details class="lipat"><summary class="kecil">Harga atau barangnya perlu diubah? Kembalikan ke PPK</summary><p class="kecil">Paket kembali ke tahap PPK. Setelah harganya ditetapkan lagi, PPK mengirimkannya ke PP seperti biasa.</p>
+      <label>Alasan <span class="wajib">*</span><textarea id="k-alasan-kembali" maxlength="500" placeholder="mis. harga penyedia terendah masih di atas harga yang ditetapkan"></textarea></label><button class="kedua" id="k-kembali">Kembalikan ke PPK</button></details>`}`, NAMA_PERAN[pembuat]);
+  const wadah = $('#buat-pesanan'); wadah.firstElementChild.classList.add('sorot');
+  const isiPilihan = id => { $('#k-penyedia').innerHTML = `<option value="">(pilih)</option>${penyedia.map(p => `<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${esc(p.nama)}</option>`).join('')}`; };
+  isiPilihan();
   const pilihan = () => penyedia.find(p => p.id === $('#k-penyedia').value);
-  const baris = () => [...wadahBaris()].map(tr => ({ item_id: tr.dataset.item, jumlah: Number($('.j', tr).value), harga_satuan: Number($('.h', tr).value) }));
-  const wadahBaris = () => $('#buat-pesanan').querySelectorAll('[data-item]');
+  const wadahBaris = () => [...wadah.querySelectorAll('tr[data-item]')];
+  // Harga dari PDF disimpan utuh supaya totalnya sama persis; yang tampil dibulatkan dua angka
+  const hargaBaris = tr => { const h = $('.h', tr); return h.dataset.tepat && h.value === h.dataset.tampil ? Number(h.dataset.tepat) : Number(h.value); };
+  const totalBaris = tr => Math.round(Number($('.j', tr).value) * hargaBaris(tr) * 100) / 100;
+  const baris = () => wadahBaris().map(tr => ({ item_id: tr.dataset.item, jumlah: Number($('.j', tr).value), harga_satuan: hargaBaris(tr) }));
   const hitung = () => {
     let total = 0;
-    wadahBaris().forEach(tr => { const t = Number($('.j', tr).value) * Number($('.h', tr).value); total += t; $('.t', tr).textContent = rp(t); });
+    wadahBaris().forEach(tr => { const t = totalBaris(tr); total += t; $('.t', tr).textContent = rp(t); });
+    total = Math.round(total * 100) / 100;
     const pkp = !!pilihan()?.pkp; $('#wadah-ppn').hidden = !pkp;
     const dpp = dppDari(total, pkp ? $('#k-ppn').value : 0);
     $('#k-total').innerHTML = `Total ${rp(total)}${pkp ? `<br><span class="kecil">DPP ${rp(dpp)} + PPN ${rp(total - dpp)}</span>` : ''}`;
-    const acuan = Number(k.nilai_hps || k.nilai_perkiraan);
+    // Batas yang sama dijaga di basis data
+    const dipesan = baris().filter(b => b.jumlah > 0), bertetap = dipesan.length && dipesan.every(b => tetap.has(b.item_id));
+    const batasBarang = bertetap ? Math.round(dipesan.reduce((t, b) => t + b.jumlah * tetap.get(b.item_id), 0) * 100) / 100 : Infinity, batasPaket = Number(k.nilai_hps || k.nilai_perkiraan) - sudahDipesan, batas = Math.min(batasBarang, batasPaket), mendahului = luar && suratPpk && $('#k-tanggal').value && $('#k-tanggal').value < suratPpk.tanggal;
     const setahun = total + belanja.filter(b => b.penyedia_id === $('#k-penyedia').value).reduce((t, b) => t + Number(b.nilai_total), 0);
-    const semua = total + belanja.reduce((t, b) => t + Number(b.nilai_total), 0), pagu = Number(k.mata_anggaran.pagu);
-    $('#k-ingat').innerHTML = (pagu && semua > pagu ? `<div class="notis merah">Seluruh pesanan pada mata anggaran ini menjadi ${rp(semua)}, melebihi pagu ${rp(pagu)}.</div>` : '')
-      + ($('#k-penyedia').value && setahun > 2e8 ? `<div class="notis kuning">Belanja mata anggaran ini ke penyedia yang sama menjadi ${rp(setahun)} setahun, melewati Rp200 juta. PPK dan PP perlu menilai dugaan pemecahan paket.</div>` : '')
-      + (total > acuan ? `<div class="notis kuning">Total melebihi ${k.nilai_hps ? 'HPS' : 'nilai perkiraan'} ${rp(acuan)}. Negosiasikan harga atau minta PPK meninjau lebih dulu.</div>` : '');
+    const semua = total + belanja.reduce((t, b) => t + Number(b.nilai_total), 0), pagu = Number(k.mata_anggaran.pagu), lewat = total > batas;
+    $('#k-ingat').innerHTML = (mendahului ? `<div class="notis merah"><b>Belum bisa disimpan. Tanggal pesanan INAPROC (${tgl($('#k-tanggal').value)}) mendahului Surat PPK kepada PP (${tgl(suratPpk.tanggal)}).</b> Pastikan PDF yang diunggah memang untuk paket ini.</div>` : '') + (lewat ? `<div class="notis merah"><b>Belum bisa disimpan. Total lebih tinggi ${rp(Math.round((total - batas) * 100) / 100)} dari ${k.nilai_hps ? 'harga yang ditetapkan PPK' : 'nilai yang disetujui KPA'} (${rp(batas)}).</b> Negosiasikan harganya${aktif.length ? '.' : ', atau kembalikan paket ke PPK lewat pilihan di bawah tombol.'}</div>` : '')
+      + (pdf?.total && Math.abs(total - pdf.total) >= 1 ? `<div class="notis kuning">Total di sini ${rp(total)}, sedangkan di PDF ${rp(pdf.total)}. Periksa jumlah dan harga setiap barang.</div>` : '')
+      + (pagu && semua > pagu ? `<div class="notis merah">Seluruh pesanan pada mata anggaran ini menjadi ${rp(semua)}, melebihi pagu ${rp(pagu)}.</div>` : '')
+      + ($('#k-penyedia').value && setahun > 2e8 ? `<div class="notis kuning">Belanja mata anggaran ini ke penyedia yang sama menjadi ${rp(setahun)} setahun, melewati Rp200 juta. PPK dan PP perlu menilai dugaan pemecahan paket.</div>` : '');
+    $('#k-simpan').disabled = !!(lewat || mendahului);
   };
-  $('#buat-pesanan').oninput = hitung; $('#buat-pesanan').onchange = hitung; hitung();
+  // Data penyedia dilengkapi di sini supaya tidak perlu pindah halaman
+  const formPenyedia = (awal, id, ket) => {
+    const w = $('#k-data-penyedia');
+    w.innerHTML = `<div class="kotak-kembalikan"><p><b>${id ? 'Lengkapi data ' + esc(awal.nama) : 'Penyedia baru'}</b></p>${ket ? `<p class="kecil">${ket}</p>` : ''}<div class="grid"><label>Nama usaha <span class="wajib">*</span><input data-y="nama" value="${esc(awal.nama)}"></label><label>Nama penanda tangan <span class="wajib">*</span><input data-y="pemilik" value="${esc(awal.pemilik)}"></label>
+      <label>Jabatan penanda tangan <span class="wajib">*</span><input data-y="jabatan_pemilik" value="${esc(awal.jabatan_pemilik)}"></label><label>NPWP usaha<input data-y="npwp" value="${esc(awal.npwp)}"></label><label class="penuh">Alamat usaha <span class="wajib">*</span><input data-y="alamat" value="${esc(awal.alamat)}"></label>
+      <label class="centang"><input type="checkbox" data-pkp ${awal.pkp ? 'checked' : ''}> Pengusaha Kena Pajak (PKP)</label></div><button type="button" id="k-y-simpan">Simpan data penyedia</button> <button type="button" class="kedua" id="k-y-batal">Batal</button></div>`;
+    $('#k-y-batal').onclick = () => { w.innerHTML = ''; };
+    tekan($('#k-y-simpan'), async () => {
+      const d = Object.fromEntries([...w.querySelectorAll('[data-y]')].map(x => [x.dataset.y, x.value.trim()]));
+      if (!d.nama || !d.pemilik || !d.jabatan_pemilik || !d.alamat) return pesan('Isi nama usaha, penanda tangan, jabatan, dan alamat.', true);
+      const baru = await rpc('simpan_penyedia', { p_id: id || null, p_data: { ...d, pkp: $('[data-pkp]', w).checked } });
+      penyedia = await q(sb.from('penyedia').select('*').eq('aktif', true).order('nama')); isiPilihan(baru); w.innerHTML = ''; pesan('Data penyedia tersimpan.'); hitung();
+    });
+  };
+  const periksaPenyedia = () => {
+    const p = pilihan(); $('#k-data-penyedia').innerHTML = ''; if (!p) return;
+    const dari = pdf?.penyedia || {}, kurang = !p.pemilik || !p.jabatan_pemilik || !p.alamat, belumPkp = pdf?.ppn > 0 && !p.pkp;
+    if (kurang || belumPkp) formPenyedia({ nama: p.nama, pemilik: p.pemilik || dari.pemilik, jabatan_pemilik: p.jabatan_pemilik || dari.jabatan_pemilik, npwp: p.npwp || dari.npwp, alamat: p.alamat || dari.alamat, pkp: p.pkp || belumPkp }, p.id,
+      [kurang ? 'Nama penanda tangan, jabatan, dan alamat tercetak di berita acara, jadi perlu diisi sebelum pesanan disimpan.' : '', belumPkp ? 'Pesanan ini memuat PPN, sedangkan penyedianya belum ditandai PKP.' : '', pdf ? 'Isian diambil dari PDF, periksa dulu.' : ''].filter(Boolean).join(' '));
+  };
+  $('#k-tambah').onclick = () => formPenyedia({ ...(pdf?.penyedia || {}), jabatan_pemilik: pdf?.penyedia.jabatan_pemilik || 'Direktur', pkp: pdf?.ppn > 0 }, null, 'Jangan isi NIK, nomor rekening, atau alamat rumah pribadi.');
+  const pakaiPenyedia = id => { $('#k-penyedia').value = id; periksaPenyedia(); hitung(); };
+
+  const pasangBarang = pilih => {
+    const sisaPdf = pdf.barang.map(b => b.jumlah);
+    wadahBaris().forEach((tr, n) => {
+      const c = pilih[n], i = sisa[n], h = $('.h', tr);
+      $('.dari-pdf', tr).innerHTML = `<label class="kecil">Di PDF<select class="p" aria-label="Barang di PDF untuk ${esc(i.nama)}"><option value="-1">(tidak ada di pesanan ini)</option>${pdf.barang.map((b, x) => `<option value="${x}" ${x === c ? 'selected' : ''}>${esc(b.nama)} · ${angka(b.jumlah)} ${esc(b.satuan)}</option>`).join('')}</select></label>`;
+      const b = pdf.barang[c];
+      if (!b) { $('.j', tr).value = 0; delete h.dataset.tepat; h.value = hargaAwal(i); return; }
+      const terakhir = !pilih.slice(n + 1).includes(c), ambil = terakhir ? sisaPdf[c] : Math.min(sisaPdf[c], Number(i.sisa)); sisaPdf[c] -= ambil;
+      $('.j', tr).value = ambil; h.dataset.tepat = b.total / b.jumlah; h.dataset.tampil = h.value = String(Math.round(b.total / b.jumlah * 100) / 100);
+      if (ambil > Number(i.sisa)) $('.dari-pdf', tr).insertAdjacentHTML('beforeend', `<div class="teks-merah kecil">Jumlah di PDF lebih banyak daripada yang belum dipesan (${angka(i.sisa)} ${esc(i.satuan)}).</div>`);
+    });
+    const lepas = pdf.barang.filter((_, x) => !pilih.includes(x));
+    $('#k-lepas').innerHTML = lepas.length ? `<div class="notis merah"><b>Belum dipasangkan dengan barang di paket:</b> ${lepas.map(b => `${esc(b.nama)} (${angka(b.jumlah)} ${esc(b.satuan)})`).join('; ')}. Pilih pasangannya di kolom Barang.</div>` : '';
+    hitung();
+  };
+  if (luar) $('#k-pdf').onchange = async e => {
+    e.stopPropagation();
+    const berkas = e.target.files[0], hasil = $('#k-hasil-pdf'); if (!berkas) return;
+    hasil.innerHTML = '<p>Membaca PDF…</p>';
+    try { pdf = await bacaPdfPesanan(berkas); } catch (x) { pdf = null; hasil.innerHTML = `<div class="notis merah">${esc(x.message || 'PDF gagal dibaca.')} Pesanan tetap bisa diisi sendiri di bawah.</div>`; return; }
+    if (pdf.nomor) $('#k-nomor').value = pdf.nomor; if (pdf.tanggal) $('#k-tanggal').value = pdf.tanggal; if (pdf.batas) $('#k-batas').value = pdf.batas; if (pdf.ppn_persen) $('#k-ppn').value = pdf.ppn_persen;
+    const cocok = cariPenyedia(pdf.penyedia.nama, penyedia);
+    hasil.innerHTML = `<div class="notis ${pdf.catatan.length ? 'kuning' : 'hijau'}"><b>${pdf.catatan.length ? 'PDF terbaca sebagian.' : 'PDF terbaca.'}</b> ${esc(pdf.penyedia.nama)}, ${pdf.barang.length} barang${pdf.total ? `, total ${rp(pdf.total)}${pdf.ppn ? ` (termasuk PPN ${rp(pdf.ppn)})` : ''}` : ''}. ${pdf.catatan.length ? `Yang perlu diisi atau diperiksa sendiri: ${esc(pdf.catatan.join(', '))}.` : 'Periksa isinya, lalu simpan.'}${pdf.tambahan > 0 ? ` Ongkos kirim atau layanan tambahan ${rp(pdf.tambahan)} sudah dibagi ke harga barang.` : ''}</div>
+      ${cocok.pasti || !pdf.penyedia.nama ? '' : `<div class="notis kuning"><b>${esc(pdf.penyedia.nama)}</b> belum ada di daftar penyedia SAPI.${cocok.mirip.length ? ` Yang namanya mirip: ${cocok.mirip.map(p => `<button type="button" class="kedua kecil-tombol" data-pakai="${p.id}">${esc(p.nama)}</button>`).join(' ')}. Tekan bila memang penyedia yang sama, atau simpan sebagai penyedia baru di bawah.` : ' Periksa datanya di bawah, lalu simpan.'}</div>`}<div id="k-lepas"></div>`;
+    hasil.querySelectorAll('[data-pakai]').forEach(b => { b.onclick = () => { pakaiPenyedia(b.dataset.pakai); b.closest('.notis').remove(); }; });
+    if (cocok.pasti) pakaiPenyedia(cocok.pasti.id); else { $('#k-penyedia').value = ''; if (pdf.penyedia.nama) $('#k-tambah').onclick(); }
+    if (pdf.barang.length && pdf.barang.every(b => b.total > 0)) pasangBarang(padankanBarang(sisa, pdf.barang)); else hitung();
+  };
+  wadah.oninput = e => { if (!e.target.matches('.p')) hitung(); };
+  wadah.onchange = e => {
+    if (e.target.matches('.p')) return pasangBarang(wadahBaris().map(tr => +$('.p', tr).value));
+    if (e.target.id === 'k-penyedia') periksaPenyedia();
+    hitung();
+  };
+  hitung();
+  tekan($('#k-kembali'), async () => {
+    const a = $('#k-alasan-kembali').value.trim(); if (!a) return pesan('Tulis alasan pengembalian.', true);
+    await rpc('kembalikan_ke_ppk', { p_paket: k.id, p_alasan: a }); setNotis('Paket dikembalikan ke PPK untuk ditetapkan lagi harganya.', 'kuning'); ulang();
+  });
   tekan($('#k-simpan'), async () => {
-    const d = { penyedia_id: $('#k-penyedia').value, batas_selesai: $('#k-batas').value || null, alamat_kirim: $('#k-alamat').value, tautan_berkas: $('#k-tautan').value,
-      ppn_persen: pilihan()?.pkp ? Number($('#k-ppn').value || 0) : 0, item: baris().filter(x => x.jumlah > 0) };
-    if (!d.penyedia_id) return pesan('Pilih penyedia.', true);
+    const y = pilihan(), d = { penyedia_id: y?.id, batas_selesai: $('#k-batas').value || null, alamat_kirim: $('#k-alamat').value, tautan_berkas: $('#k-tautan').value,
+      ppn_persen: y?.pkp ? Number($('#k-ppn').value || 0) : 0, item: baris().filter(x => x.jumlah > 0) };
+    if (!y) return pesan('Pilih penyedia.', true);
+    if (!y.pemilik || !y.jabatan_pemilik || !y.alamat) { periksaPenyedia(); return pesan('Lengkapi dan simpan data penyedia dulu.', true); }
+    if (luar) { d.nomor = $('#k-nomor').value.trim(); d.tanggal = $('#k-tanggal').value || null; if (!d.nomor || !d.tanggal) return pesan('Isi nomor dan tanggal pesanan INAPROC.', true); }
     if (!d.batas_selesai) return pesan('Isi batas selesai.', true);
-    if (luar) { d.nomor = $('#k-nomor').value; d.tanggal = $('#k-tanggal').value || null; }
-    if (!confirm(`${bentuk === 'surat_pesanan' ? 'Terbitkan Surat Pesanan' : 'Simpan ' + NAMA_BENTUK[bentuk]} kepada ${pilihan().nama}?${luar ? '' : ' Nomor dan tanggal hari ini langsung terpakai.'}`)) return;
-    await rpc('buat_kontrak', { p_paket: k.id, p_data: d });
-    setNotis(`${esc(NAMA_BENTUK[bentuk])} untuk <b>${esc(pilihan().nama)}</b> tersimpan.`); ulang();
+    if (!d.item.length) return pesan('Isi jumlah barang yang dipesan.', true);
+    if (!confirm(`${bentuk === 'surat_pesanan' ? 'Terbitkan Surat Pesanan' : 'Simpan ' + NAMA_BENTUK[bentuk]} kepada ${y.nama}, ${$('#k-total').firstChild.textContent.toLowerCase().replace('rp', 'Rp')}?${luar ? '' : ' Nomor dan tanggal hari ini langsung terpakai.'}`)) return;
+    const baru = await rpc('buat_kontrak', { p_paket: k.id, p_data: d }), denganBa = perluBa(await rpc('dokumen_wajib', { p_kontrak: baru }));
+    setNotis(`✓ ${esc(NAMA_BENTUK[bentuk])} untuk <b>${esc(y.nama)}</b> tersimpan. ${denganBa ? 'Berikutnya, barang diperiksa Tim Pemeriksa saat datang.' : 'Berikutnya, PPK mencatat serah terima saat barang datang. Belanja ini tidak memerlukan berita acara.'}`); ulang();
   });
 }
 
@@ -104,55 +190,107 @@ function sisaTerima(c) {
   c.pemeriksaan.filter(x => ['sesuai', 'diterima'].includes(x.status)).forEach(x => x.pemeriksaan_item.forEach(i => { baik[i.kontrak_item_id] = (baik[i.kontrak_item_id] || 0) + Number(i.jumlah_baik); }));
   return ki => Number(ki.jumlah) - (baik[ki.id] || 0);
 }
-function kartuKontrak(c, item, w) {
+const urutPeriksa = c => c.pemeriksaan.slice().sort((a, b) => a.urut - b.urut);
+const perluBa = w => ['ba', 'bast'].includes(w.serah_terima);
+// Seluruh barang baik dan lengkap: semua dokumen bisa terbit sekaligus
+function barangLengkap(c) {
+  const akhir = urutPeriksa(c).pop(), st = sisaTerima(c); if (!akhir || !['diisi', 'sesuai'].includes(akhir.status) || akhir.pemeriksaan_item.some(i => Number(i.jumlah_tidak_baik) > 0)) return false;
+  const baik = ki => akhir.status === 'diisi' ? Number(akhir.pemeriksaan_item.find(i => i.kontrak_item_id === ki.id)?.jumlah_baik || 0) : 0;
+  return c.kontrak_item.every(ki => st(ki) - baik(ki) <= 0);
+}
+const suratPokok = (c, surat) => surat.filter(s => s.status === 'terbit' && !s.ttd_basah_pada && (['nota_dinas_pptk', 'surat_kpa_ppk', 'surat_ppk_pp'].includes(s.jenis) || (s.kontrak_id === c.id && ['surat_pesanan', 'spk', 'surat_perjanjian'].includes(s.jenis))));
+const adaPb = c => c.surat.some(s => s.jenis === 'bast_pengurus_barang' && s.status === 'terbit');
+// Dokumen yang masih akan terbit untuk pesanan ini
+const akanTerbit = (c, w) => { const ada = j => c.surat.some(s => s.jenis === j && s.status === 'terbit'), akhir = urutPeriksa(c).pop();
+  return [w.serah_terima === 'ba' && akhir?.status === 'diisi' && c.status === 'berjalan' && 'BAHP', c.status === 'berjalan' && 'BAST', w.bapp && !ada('bapp') && 'BAPP', w.modal && !adaPb(c) && 'BAST ke Pengurus Barang'].filter(Boolean); };
+// Siapa mengerjakan apa sekarang, dipakai kartu "Langkah Anda sekarang"
+function langkahKontrak(c, w, suratPaket) {
+  const akhir = urutPeriksa(c).pop(), nilai = satu(c.penilaian_kinerja), hasil = [], belum = suratPokok(c, suratPaket);
+  const ttd = { no: 7, peran: ['pengadministrasi', 'admin'], judul: 'Catat surat yang sudah ditandatangani', ttd: belum, apa: 'Dokumen serah terima baru bisa terbit setelah surat di bawah ini ditandatangani di kertas dan tanggalnya dicatat.' };
+  if (c.status === 'berjalan' && perluBa(w)) {
+    if (['diisi', 'sesuai'].includes(akhir?.status)) {
+      if (w.belum) hasil.push(ttd);
+      hasil.push(barangLengkap(c) ? { no: 7, peran: ['ppk'], terhalang: !!w.belum, judul: 'Terbitkan semua dokumen', apa: 'Tim Pemeriksa menyatakan barang lengkap dan baik. Satu tombol menerbitkan ' + daftarKata(akanTerbit(c, w)) + '.', cek: ['Hasil pemeriksaan sesuai dengan barang yang datang.', 'Penilaian kinerja penyedia sudah tepat.', ...(w.belum ? ['Surat yang belum ditandatangani sudah dicatat Pengadministrasi.'] : [])] }
+        : { no: 7, peran: ['ppk'], terhalang: akhir.status === 'sesuai' && !!w.belum, judul: akhir.status === 'diisi' ? 'Putuskan hasil pemeriksaan' : 'Terbitkan BAST untuk barang yang sudah diterima', apa: 'Barang belum lengkap atau ada yang tidak baik, jadi dokumennya terbit bertahap.', cek: akhir.status === 'diisi' ? ['Tekan Sesuai bila barang yang sudah datang bisa diterima.', 'Tekan Tidak sesuai bila penyedia perlu memperbaiki atau mengganti.'] : [] });
+    } else hasil.push({ no: 6, peran: ['pemeriksa'], judul: akhir ? 'Periksa kiriman berikutnya' : 'Periksa barang saat datang', info: `Batas pesanan ${tgl(c.batas_selesai)}.`, apa: `Batas pesanan ${tgl(c.batas_selesai)}. Isi jumlah yang baik dan yang tidak baik.`, cek: ['Jumlah barang sesuai pesanan.', 'Merek dan spesifikasi sesuai.', 'Barang tidak rusak.'] });
+  } else if (c.status === 'berjalan') {
+    hasil.push({ no: 6, peran: ['ppk'], terhalang: !!w.belum, judul: 'Catat serah terima saat barang datang', info: `Menunggu barang datang. Batas pesanan ${tgl(c.batas_selesai)}. Tidak perlu pemeriksaan Tim Pemeriksa.`, apa: `Batas pesanan ${tgl(c.batas_selesai)}. Belanja ini tidak memerlukan berita acara dan tidak perlu Tim Pemeriksa. Cukup ${NAMA_SERAH[w.serah_terima].toLowerCase().replace('ppk', 'PPK')}.` });
+    if (w.belum) hasil.push({ ...ttd, no: 6, apa: 'Serah terima baru bisa dicatat setelah surat di bawah ini ditandatangani di kertas dan tanggalnya dicatat.' });
+  }
+  if (c.status === 'diterima') hasil.push({ no: 7, peran: ['ppk'], judul: 'Terbitkan ' + daftarKata(akanTerbit(c, w)), apa: 'Seluruh barang sudah diterima.' });
+  if (c.status === 'selesai' && w.modal && !adaPb(c)) hasil.push({ no: 7, peran: ['pengurus_barang', 'pengadministrasi', 'ppk'], judul: 'Terbitkan BAST ke Pengurus Barang', apa: 'Diperlukan karena ada barang modal.' });
+  if (c.status === 'selesai') {
+    const tersisa = c.surat.filter(s => s.status === 'terbit' && !s.ttd_basah_pada).length;
+    if (tersisa) hasil.push({ no: 8, peran: ['pengadministrasi', 'ppk'], cetak: c.id, judul: 'Cetak dan mintakan tanda tangan', apa: `Semua dokumen sudah terbit. ${tersisa} di antaranya belum dicatat bertanda tangan basah.`, cek: ['Cetak semua dokumen sekaligus.', 'Mintakan tanda tangan.', 'Catat tanggal tanda tangannya di tab Dokumen.'] });
+    if (!nilai) hasil.push({ no: 7, peran: ['ppk'], judul: 'Nilai kinerja penyedia', apa: 'Tinggal penilaian ini yang belum ada.' });
+  }
+  return hasil;
+}
+const daftarKata = d => d.length < 2 ? d.join('') : d.slice(0, -1).join(', ') + (d.length > 2 ? ', dan ' : ' dan ') + d[d.length - 1];
+// Isian awal mengikuti generator BAST lama; PPK memeriksanya sebelum menerbitkan
+const KINERJA_AWAL = { skor: [2, 3, 3, 3], keterangan: ['Barang yang dikirimkan sesuai dengan Surat Pesanan tetapi produk belum PDN/TKDN.', 'Biaya sesuai dengan Surat Pesanan', 'Waktu penyelesaian pekerjaan sesuai dengan Surat Pesanan', 'Komunikasi tentang pelaksanaan dan penyelesaian pekerjaan'] };
+const isianKinerja = n => ASPEK_KINERJA.map(([a, b], i) => `<div class="grid"><label>${a} (${b}%)<select data-skor="${i}"><option value="">(pilih)</option>${[1, 2, 3].map(x => `<option value="${x}" ${n?.skor[i] === x ? 'selected' : ''}>${x} · ${KRITERIA_KINERJA[x]}</option>`).join('')}</select></label><label>Keterangan<input data-ket="${i}" value="${esc(n?.keterangan[i])}"></label></div>`).join('');
+// Kedaluwarsa hanya untuk obat, BMHP, reagen, bahan gigi, dan makanan (masukan No. 71)
+const berKedaluwarsa = i => ['farmasi', 'alkes', 'lab', 'dapur'].includes(i.formulir?.gudang) && !i.modal;
+const bagianCetak = (c, w, suratPaket) => {
+  const ba = c.surat.some(s => ['bahp', 'bast', 'bapp'].includes(s.jenis) && s.status === 'terbit');
+  return kotak(`Cetak semua dokumen <span class="kecil">${esc(NAMA_BENTUK[c.bentuk])} ${esc(c.nomor)}</span>`, `<p>${ba ? 'Dari Nota Dinas sampai checklist pembayaran, sekali cetak.' : perluBa(w) ? 'BAHP, BAST, dan BAPP belum terbit karena barangnya belum selesai diperiksa. Surat yang sudah ada tetap bisa dicetak.' : 'Belanja ini tidak memerlukan BAHP, BAST, dan BAPP. Yang tercetak hanya surat, formulir evaluasi, dan checklist.'}</p>
+    <a class="tombol besar" href="#/cetak/${c.id}">Cetak semua dokumen</a>`);
+};
+function kartuKontrak(c, item, w, suratPaket, pembuat) {
   const nm = id => item.find(i => i.id === id) || {};
-  const NM = { berjalan: ['kuning', 'Menunggu barang'], diterima: ['hijau', 'Barang diterima'], selesai: ['hijau', 'Selesai'] }[c.status];
+  const NM = { berjalan: ['diisi', 'sesuai'].includes(urutPeriksa(c).pop()?.status) ? ['kuning', 'Barang sudah diperiksa'] : ['kuning', 'Menunggu barang'], diterima: ['hijau', 'Barang diterima'], selesai: ['hijau', 'Selesai'] }[c.status];
   const surat = c.surat.slice().sort((a, b) => a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : a.nomor.localeCompare(b.nomor, 'id', { numeric: true }));
-  const berjalan = c.status === 'berjalan', perluBA = ['ba', 'bast'].includes(w.serah_terima);
-  const periksa = c.pemeriksaan.slice().sort((a, b) => a.urut - b.urut), akhir = periksa[periksa.length - 1];
+  const berjalan = c.status === 'berjalan', perluBA = perluBa(w);
+  const periksa = urutPeriksa(c), akhir = periksa[periksa.length - 1];
   const nilai = satu(c.penilaian_kinerja);
   const bolehBatal = s => s.status === 'terbit' && !s.ttd_basah_pada && (punya('ppk') || (s.jenis === 'surat_pesanan' && punya('pp')));
-  const belumTtd = w.belum ? `<div class="notis kuning">Belum bisa diterbitkan. Surat berikut belum dicatat bertanda tangan basah: <b>${esc(w.belum)}</b>. ${punya('pengadministrasi') || punya('admin') ? '<a href="#/ttd">Catat di sini</a>.' : 'Hubungi Pengadministrasi.'}</div>` : '';
+  const belumTtd = w.belum ? `<div class="notis kuning">Belum bisa diterbitkan. Surat berikut belum dicatat bertanda tangan basah: <b>${esc(w.belum)}</b>. ${bisaCatatTtd() ? '' : 'Mintakan tanda tangannya, lalu Pengadministrasi mencatat tanggalnya di menu Tanda tangan basah.'}</div>${bisaCatatTtd() ? tabelTtd(suratPokok(c, suratPaket)) : ''}` : '';
   const langkah = [];
-  if (berjalan && perluBA && !c.permohonan_nomor && ['pengadministrasi', 'ppk', 'pp'].some(punya)) langkah.push(`<h4>Surat permohonan serah terima dari penyedia</h4>
-    <p class="kecil">Catat surat dari penyedia sebelum barang diperiksa. <a href="#/contoh/${c.id}">Cetak contoh surat untuk penyedia</a></p>
-    <div class="grid"><label>Nomor surat<input data-e="pm-nomor"></label><label>Tanggal surat<input data-e="pm-tanggal" type="date" min="${c.tanggal}" max="${isoHariIni()}" value="${isoHariIni()}"></label></div><button data-e="pm">Catat permohonan</button>`);
-  else if (berjalan && perluBA && !c.permohonan_nomor) langkah.push('<p class="kecil">Menunggu surat permohonan serah terima dari penyedia dicatat Pengadministrasi.</p>');
-  if (berjalan && perluBA && c.permohonan_nomor && (!akhir || ['diisi', 'tidak_sesuai', 'diterima'].includes(akhir.status))) {
-    const ubah = akhir?.status === 'diisi' ? akhir : null, st = sisaTerima(c);
-    if (punya('pemeriksa')) langkah.push(`${ubah ? `<p class="tanda-simpan">✓ Hasil pemeriksaan ke-${ubah.urut} sudah disimpan <span class="kecil">menunggu PPK menetapkan</span></p><details class="lipat"><summary>Ubah hasil pemeriksaan</summary>` : ''}<h4>${ubah ? 'Ubah hasil pemeriksaan ke-' + ubah.urut : 'Pemeriksaan barang' + (periksa.length ? ' ke-' + (periksa.length + 1) : '')} <span class="untuk">Tim Pemeriksa</span></h4>
+  const telat = periksa.some(p => p.tanggal_periksa > c.batas_selesai), kinerjaAwal = telat ? { skor: [2, 3, null, 3], keterangan: KINERJA_AWAL.keterangan.map((x, i) => i === 2 ? '' : x) } : KINERJA_AWAL;
+  const hasilAkhir = akhir ? `<p><b>Hasil pemeriksaan ${tgl(akhir.tanggal_periksa)}:</b> ${akhir.pemeriksaan_item.map(p => { const i = nm(c.kontrak_item.find(x => x.id === p.kontrak_item_id)?.item_id); return `${esc(i.nama)} ${angka(p.jumlah_baik)} ${esc(i.satuan)} baik${Number(p.jumlah_tidak_baik) ? `, <b>${angka(p.jumlah_tidak_baik)} tidak baik</b>` : ''}${p.catatan ? ` (${esc(p.catatan)})` : ''}`; }).join('; ')}</p>` : '';
+  if (berjalan && ['diisi', 'sesuai'].includes(akhir?.status) || berjalan && !perluBA) { if (!punya('ppk') && bisaCatatTtd()) langkah.push(belumTtd); }
+  if (berjalan && perluBA && (!akhir || ['diisi', 'tidak_sesuai', 'diterima'].includes(akhir.status))) {
+    const ubah = akhir?.status === 'diisi' ? akhir : null, st = sisaTerima(c), dicek = c.kontrak_item.filter(x => st(x) > 0), adaKd = dicek.some(x => berKedaluwarsa(nm(x.item_id)));
+    if (punya('pemeriksa')) langkah.push(`${ubah ? `<p class="tanda-simpan">✓ Hasil pemeriksaan ke-${ubah.urut} sudah disimpan <span class="kecil">menunggu PPK menerbitkan dokumen</span></p><details class="lipat"><summary>Ubah hasil pemeriksaan</summary>` : ''}<h4>${ubah ? 'Ubah hasil pemeriksaan ke-' + ubah.urut : 'Pemeriksaan barang' + (periksa.length ? ' ke-' + (periksa.length + 1) : '')} <span class="untuk">Tim Pemeriksa</span></h4>
       <div class="grid"><label>Tanggal periksa<input data-e="pr-tanggal" type="date" min="${c.tanggal}" max="${isoHariIni()}" value="${ubah?.tanggal_periksa || isoHariIni()}"></label></div>
-      <table class="tabel-kartu"><thead><tr><th>Barang</th><th class="angka">Belum diterima</th><th>Baik</th><th>Tidak baik</th><th>Kedaluwarsa terdekat</th><th>Catatan</th></tr></thead><tbody>${c.kontrak_item.filter(x => st(x) > 0).map(x => {
+      <table class="tabel-kartu"><thead><tr><th>Barang</th><th class="angka">Belum diterima</th><th>Baik</th><th>Tidak baik</th>${adaKd ? '<th>Kedaluwarsa terdekat</th>' : ''}<th>Catatan</th></tr></thead><tbody>${dicek.map(x => {
         const i = nm(x.item_id), lama = ubah?.pemeriksaan_item.find(z => z.kontrak_item_id === x.id);
         return `<tr data-ki="${x.id}"><td data-label="Barang">${esc(i.nama)}<br><span class="kecil">${esc(i.spesifikasi)}${i.formulir?.unit ? ' · ' + esc(i.formulir.unit.nama) : ''}</span></td><td class="angka" data-label="Belum diterima">${angka(st(x))} ${esc(i.satuan)}</td>
           <td data-label="Baik"><input class="b" type="number" step="any" min="0" max="${st(x)}" value="${ubah ? Number(lama?.jumlah_baik || 0) : st(x)}" aria-label="Jumlah baik ${esc(i.nama)}"></td><td data-label="Tidak baik"><input class="tb" type="number" step="any" min="0" value="${Number(lama?.jumlah_tidak_baik || 0)}" aria-label="Jumlah tidak baik ${esc(i.nama)}"></td>
-          <td data-label="Kedaluwarsa"><input class="kd" type="date" value="${lama?.kedaluwarsa || ''}" aria-label="Kedaluwarsa ${esc(i.nama)}"></td><td data-label="Catatan"><input class="ct" value="${esc(lama?.catatan)}" aria-label="Catatan ${esc(i.nama)}"></td></tr>`; }).join('')}</tbody></table>
-      <p class="kecil">Barang yang belum datang diisi 0. Sisanya diperiksa saat kiriman berikutnya.</p><label>Catatan umum<input data-e="pr-catatan" value="${esc(ubah?.catatan)}"></label><button data-e="pr">Simpan hasil pemeriksaan</button>${ubah ? '</details>' : ''}`);
-    else if (!ubah) langkah.push('<p class="kecil">Menunggu pemeriksaan barang oleh Tim Pemeriksa.</p>');
+          ${adaKd ? `<td data-label="Kedaluwarsa terdekat">${berKedaluwarsa(i) ? `<input class="kd" type="date" value="${lama?.kedaluwarsa || ''}" aria-label="Kedaluwarsa ${esc(i.nama)}">` : '-'}</td>` : ''}<td data-label="Catatan"><input class="ct" value="${esc(lama?.catatan)}" aria-label="Catatan ${esc(i.nama)}"></td></tr>`; }).join('')}</tbody></table>
+      <p class="kecil">Barang yang belum datang diisi 0.</p><details class="jelas"><summary>Penjelasan</summary><div>Sisanya diperiksa saat kiriman berikutnya.${adaKd ? ' Bila satu barang punya beberapa tanggal kedaluwarsa, isi yang paling dekat.' : ''}</div></details><label>Catatan umum<input data-e="pr-catatan" value="${esc(ubah?.catatan)}"></label><button class="besar" data-e="pr">Simpan hasil pemeriksaan</button>${ubah ? '</details>' : ''}`);
   }
-  if (akhir?.status === 'diisi') langkah.push(punya('ppk') ? `<h4>Penetapan hasil pemeriksaan ke-${akhir.urut} <span class="untuk">PPK</span></h4><p class="kecil">${w.serah_terima === 'ba' ? 'BAHP terbit dengan nomor dan tanggal hari ini.' : 'Belanja ini tidak memerlukan BAHP. Hasil cukup dicatat.'}</p>
-    ${akhir.pemeriksaan_item.some(i => Number(i.jumlah_tidak_baik) > 0) ? '' : '<button class="besar" data-e="sesuai">Sesuai</button>'}
-    <div class="baris-tombol"><label>Batas perbaikan oleh penyedia<input type="date" data-e="batas-perbaikan" min="${isoHariIni()}"></label><button class="bahaya" data-e="tidak">Tidak sesuai</button></div>` : '<p class="kecil">Menunggu PPK menetapkan hasil pemeriksaan.</p>');
-  if (akhir?.status === 'sesuai') langkah.push(punya('ppk') ? `<h4>BAST <span class="untuk">PPK</span></h4>${belumTtd}
-    ${c.bentuk === 'inaproc' ? `<div class="grid"><label>Nomor BAST INAPROC<input data-e="b-nomor"></label><label>Tanggal<input data-e="b-tanggal" type="date" min="${akhir.tanggal_periksa}" max="${isoHariIni()}"></label><label>Tautan berkas<input data-e="b-tautan" placeholder="https://…"></label></div>` : ''}
-    <button class="besar" data-e="bast" ${w.belum ? 'disabled' : ''}>${c.bentuk === 'inaproc' ? 'Catat BAST INAPROC' : 'Terbitkan BAST'}</button>` : '<p class="kecil">Menunggu PPK menerbitkan BAST.</p>');
-  if (berjalan && !perluBA) langkah.push(punya('ppk') ? `<h4>Serah terima <span class="untuk">PPK</span></h4><p class="kecil">Cukup ${esc(NAMA_SERAH[w.serah_terima].toLowerCase().replace('ppk', 'PPK'))}. Tidak perlu berita acara.</p>${belumTtd}
-    <div class="grid"><label>Nomor surat jalan/bukti pembelian<input data-e="s-nomor"></label><label>Tanggal terima<input data-e="s-tanggal" type="date" min="${c.tanggal}" max="${isoHariIni()}" value="${isoHariIni()}"></label><label>Tautan berkas<input data-e="s-tautan" placeholder="https://…"></label></div><button data-e="terima" ${w.belum ? 'disabled' : ''}>Catat serah terima</button>` : '<p class="kecil">Menunggu PPK mencatat serah terima.</p>');
-  if (c.status === 'diterima') langkah.push(punya('ppk') ? '<h4>BAPP <span class="untuk">PPK</span></h4><p class="kecil">Seluruh barang sudah diterima.</p><button class="besar" data-e="bapp">Terbitkan BAPP</button>' : '<p class="kecil">Menunggu PPK menerbitkan BAPP.</p>');
-  if (c.status !== 'berjalan' && w.modal && !surat.some(s => s.jenis === 'bast_pengurus_barang' && s.status === 'terbit') && ['pengurus_barang', 'pengadministrasi', 'ppk', 'kapus'].some(punya))
+  const lengkap = berjalan && perluBA && barangLengkap(c);
+  if (punya('ppk') && (lengkap || c.status === 'diterima')) langkah.push(`${belumTtd}
+    ${hasilAkhir}${nilai ? '' : `<h4>Penilaian kinerja penyedia</h4><p class="kecil">Isian awalnya sama dengan generator BAST lama. Periksa dan ubah bila perlu, karena ikut tercetak di formulir evaluasi.${telat ? ' <b>Barang diperiksa setelah batas selesai, jadi skor waktu perlu Anda pilih sendiri.</b>' : ''}</p>${isianKinerja(kinerjaAwal)}`}
+    <button class="besar" data-e="sepaket" data-nilai="${nilai ? '' : 'ya'}" ${berjalan && w.belum ? 'disabled' : ''}>${lengkap ? 'Setujui dan terbitkan semua dokumen' : 'Terbitkan ' + daftarKata(akanTerbit(c, w))}</button>
+    <p class="kecil">Terbit dengan nomor dan tanggal hari ini: ${daftarKata(akanTerbit(c, w))}${nilai ? '' : ', beserta formulir evaluasi kinerja'}. Pengadministrasi diberi tahu untuk mencetaknya.</p>`);
+  if (punya('ppk') && akhir?.status === 'diisi') {
+    const tidak = `<div class="baris-tombol"><label>Batas perbaikan oleh penyedia<input type="date" data-e="batas-perbaikan" min="${isoHariIni()}"></label><button class="bahaya" data-e="tidak">Tidak sesuai</button></div>`;
+    langkah.push(lengkap ? `<details class="lipat"><summary class="kecil">Tidak setuju dengan hasil pemeriksaan?</summary>${tidak}</details>`
+      : `<h4>Putusan hasil pemeriksaan ke-${akhir.urut}</h4>${hasilAkhir}<p class="kecil">${w.serah_terima === 'ba' ? 'BAHP terbit dengan nomor dan tanggal hari ini.' : 'Belanja ini tidak memerlukan BAHP. Hasil cukup dicatat.'}</p>${akhir.pemeriksaan_item.some(i => Number(i.jumlah_tidak_baik) > 0) ? '' : '<button class="besar" data-e="sesuai">Sesuai</button>'}${tidak}`);
+  }
+  if (punya('ppk') && akhir?.status === 'sesuai' && !lengkap) langkah.push(`${belumTtd}<button class="besar" data-e="bast" ${w.belum ? 'disabled' : ''}>Terbitkan BAST</button><p class="kecil">Untuk barang yang sudah diterima. Sisanya menyusul setelah kiriman berikutnya diperiksa.</p>`);
+  if (berjalan && !perluBA && punya('ppk')) langkah.push(`${belumTtd}
+    <div class="grid"><label>Nomor surat jalan/bukti pembelian<input data-e="s-nomor"></label><label>Tanggal terima<input data-e="s-tanggal" type="date" min="${c.tanggal}" max="${isoHariIni()}" value="${isoHariIni()}"></label><label>Tautan berkas<input data-e="s-tautan" placeholder="https://…"></label></div><button class="besar" data-e="terima" ${w.belum ? 'disabled' : ''}>Catat serah terima</button>`);
+  if (c.status === 'selesai') langkah.push(`<p><a class="tombol besar" href="#/cetak/${c.id}">Cetak semua dokumen</a></p>`);
+  if (c.status === 'selesai' && w.modal && !adaPb(c) && ['pengurus_barang', 'pengadministrasi', 'ppk', 'kapus'].some(punya))
     langkah.push('<h4>BAST KPA ke Pengurus Barang</h4><p class="kecil">Diperlukan karena ada barang modal.</p><button data-e="pb">Terbitkan BAST ke Pengurus Barang</button>');
-  if (c.status !== 'berjalan' && punya('ppk')) langkah.push(`<details class="lipat" ${nilai ? '' : 'open'}><summary><b>Penilaian kinerja penyedia</b>${nilai ? ` · ${angka(nilai.nilai)} (${predikatKinerja(nilai.nilai)})` : ''}</summary>
-    ${ASPEK_KINERJA.map(([a, b], n) => `<div class="grid"><label>${a} (${b}%)<select data-skor="${n}"><option value="">(pilih)</option>${[1, 2, 3].map(x => `<option value="${x}" ${nilai?.skor[n] === x ? 'selected' : ''}>${x} · ${KRITERIA_KINERJA[x]}</option>`).join('')}</select></label><label>Keterangan<input data-ket="${n}" value="${esc(nilai?.keterangan[n])}"></label></div>`).join('')}
-    <button data-e="nilai">Simpan penilaian</button> ${nilai ? `<a class="tombol kedua" href="#/nilai/${c.id}">Cetak formulir evaluasi</a>` : ''}</details>`);
+  if (c.status === 'selesai' && punya('ppk')) langkah.push(`<details class="lipat" ${nilai ? '' : 'open'}><summary><b>Penilaian kinerja penyedia</b>${nilai ? ` · ${angka(nilai.nilai)} (${predikatKinerja(nilai.nilai)})` : ''}</summary>
+    ${isianKinerja(nilai || kinerjaAwal)}<button data-e="nilai">Simpan penilaian</button> ${nilai ? `<a class="tombol kedua" href="#/nilai/${c.id}">Cetak formulir evaluasi</a>` : ''}</details>`);
+  if (perluBA && !c.permohonan_nomor && ['pengadministrasi', 'ppk', 'pp'].some(punya)) langkah.push(`<details class="lipat"><summary class="kecil">Surat permohonan serah terima dari penyedia <span class="kecil">(boleh menyusul)</span></summary>
+    <p class="kecil">Catat nomor suratnya setelah penyedia mengirimkannya. <a href="#/contoh/${c.id}">Cetak contoh surat untuk penyedia</a></p>
+    <div class="grid"><label>Nomor surat<input data-e="pm-nomor"></label><label>Tanggal surat<input data-e="pm-tanggal" type="date" min="${c.tanggal}" max="${isoHariIni()}" value="${isoHariIni()}"></label></div><button class="kedua" data-e="pm">Catat permohonan</button></details>`);
   const terlambat = periksa.map(x => {
     const hari = Math.round((new Date(x.tanggal_periksa) - new Date(c.batas_selesai)) / 864e5);
     if (hari <= 0) return '';
     const nil = x.pemeriksaan_item.reduce((t, i) => t + Number(i.jumlah_baik) * Number(c.kontrak_item.find(z => z.id === i.kontrak_item_id)?.harga_satuan || 0), 0);
     return `<div class="notis kuning">Pemeriksaan ke-${x.urut} terlambat ${hari} hari dari batas selesai. Perkiraan denda 1/1000 per hari dari nilai sebelum PPN: <b>${rp(Math.round(dppDari(nil, c.ppn_persen) * hari / 1000))}</b>. PPK yang menetapkan.</div>`; }).join('');
   const STATUS_PR = { diisi: ['kuning', 'menunggu PPK'], sesuai: ['hijau', 'sesuai'], tidak_sesuai: ['merah', 'tidak sesuai'], diterima: ['hijau', 'diterima'] };
-  const bisaBetul = punya('ppk') && (c.terima_tanggal || (akhir && ((akhir.status === 'diterima' && c.bentuk === 'inaproc') || ['sesuai', 'tidak_sesuai'].includes(akhir.status)) && !surat.some(s => s.pemeriksaan_id === akhir.id && s.jenis === 'bahp' && s.status === 'terbit' && akhir.status !== 'diterima')))
+  const bisaBetul = punya('ppk') && (c.terima_tanggal || (akhir && ((akhir.status === 'diterima' && c.bentuk === 'inaproc' && !surat.some(s => s.pemeriksaan_id === akhir.id && s.jenis === 'bast' && s.status === 'terbit')) || ['sesuai', 'tidak_sesuai'].includes(akhir.status)) && !surat.some(s => s.pemeriksaan_id === akhir.id && s.jenis === 'bahp' && s.status === 'terbit' && akhir.status !== 'diterima')))
     && !surat.some(s => ['bapp', 'bast_pengurus_barang'].includes(s.jenis) && s.status === 'terbit');
-  return `<div data-kontrak="${c.id}">${kotak(`${esc(NAMA_BENTUK[c.bentuk])} ${esc(c.nomor)} <span class="label ${NM[0]}">${NM[1]}</span>`, `
+  return `<div data-kontrak="${c.id}">${kotak(`${esc(NAMA_BENTUK[c.bentuk])} ${esc(c.nomor)} <span class="label ${NM[0]}">${NM[1]}</span>`, `${langkah.length ? `<div class="kerja">${langkah.join('')}</div>` : ''}
     <dl class="data"><div><dt>Penyedia</dt><dd>${esc(c.penyedia.nama)}</dd></div><div><dt>Nilai (termasuk pajak)</dt><dd>${rp(c.nilai_total)}${Number(c.nilai_ppn) ? `<br><span class="kecil">termasuk PPN ${rp(c.nilai_ppn)}</span>` : ''}</dd></div>
     <div><dt>Tanggal dan batas selesai</dt><dd>${tgl(c.tanggal)} s.d. ${tgl(c.batas_selesai)}</dd></div><div><dt>Dokumen yang diperlukan</dt><dd>${esc(NAMA_SERAH[w.serah_terima])}${w.bapp ? ', lalu BAPP' : ''}${w.modal ? ', BAST ke Pengurus Barang' : ''}</dd></div>
     ${c.permohonan_nomor ? `<div><dt>Permohonan penyedia</dt><dd>${esc(c.permohonan_nomor)}, ${tgl(c.permohonan_tanggal)}</dd></div>` : ''}${c.terima_nomor ? `<div><dt>Surat jalan/bukti</dt><dd>${esc(c.terima_nomor)}, ${tgl(c.terima_tanggal)} ${buka(c.terima_tautan)}</dd></div>` : ''}${buka(c.tautan_berkas) ? `<div><dt>Berkas</dt><dd>${buka(c.tautan_berkas)}</dd></div>` : ''}</dl>
@@ -160,10 +298,9 @@ function kartuKontrak(c, item, w) {
     ${periksa.length ? `<ul class="riwayat">${periksa.map(x => `<li><b>Pemeriksaan ke-${x.urut}</b>, ${tgl(x.tanggal_periksa)} oleh ${esc(x.pemeriksa?.nama)} <span class="label ${STATUS_PR[x.status][0]}">${STATUS_PR[x.status][1]}</span>${x.bast_nomor ? ` · BAST ${esc(x.bast_nomor)} ${buka(x.bast_tautan)}` : ''}${x.batas_perbaikan ? ` · perbaikan paling lambat ${tgl(x.batas_perbaikan)}` : ''}
       <br><span class="kecil">${x.pemeriksaan_item.map(i => `${esc(nm(c.kontrak_item.find(z => z.id === i.kontrak_item_id)?.item_id).nama)}: baik ${angka(i.jumlah_baik)}${Number(i.jumlah_tidak_baik) ? `, tidak baik ${angka(i.jumlah_tidak_baik)} (${esc(i.catatan)})` : ''}`).join('; ')}</span></li>`).join('')}</ul>` : ''}
     ${terlambat}
-    ${surat.length ? `<div class="tabel-gulir"><table><tr><th>Dokumen</th><th>Nomor</th><th></th></tr>${surat.map(s => `<tr><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${esc(s.nomor)}${s.status === 'batal' ? ` <span class="label merah">batal</span><br><span class="kecil">${esc(s.alasan_batal)}</span>` : ''}</td>
-      <td>${s.sumber === 'luar' ? '' : `<a class="tombol kecil-tombol" href="#/s/${s.id}">Lihat & cetak</a>`}${bolehBatal(s) ? ` <button class="kedua-bahaya kecil-tombol" data-batal-dok="${s.id}" data-nomor="${esc(s.nomor)}">Batalkan</button>` : ''}</td></tr>`).join('')}</table></div>` : ''}
-    ${langkah.join('')}
-    <div class="baris-tombol">${c.bentuk === 'inaproc' && berjalan && !periksa.some(x => x.status !== 'diisi') && punya('ppk') ? '<button class="kedua-bahaya kecil-tombol" data-e="batal-kontrak">Batalkan pesanan ini</button>' : ''}
+    ${surat.length ? `<details class="lipat"><summary class="kecil">Dokumen pesanan ini (${surat.filter(s => s.status === 'terbit').length})</summary><div class="tabel-gulir"><table><tr><th>Dokumen</th><th>Nomor</th><th></th></tr>${surat.map(s => `<tr><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${esc(s.nomor)}${s.status === 'batal' ? ` <span class="label merah">batal</span><br><span class="kecil">${esc(s.alasan_batal)}</span>` : ''}</td>
+      <td>${s.sumber === 'luar' ? '' : `<a class="tombol kecil-tombol" href="#/s/${s.id}">Lihat & cetak</a>`}${bolehBatal(s) ? ` <button class="kedua-bahaya kecil-tombol" data-batal-dok="${s.id}" data-nomor="${esc(s.nomor)}">Batalkan</button>` : ''}</td></tr>`).join('')}</table></div></details>` : ''}
+    <div class="baris-tombol">${c.bentuk === 'inaproc' && berjalan && !periksa.some(x => x.status !== 'diisi') && (punya('ppk') || punya(pembuat)) ? '<button class="kedua-bahaya kecil-tombol" data-e="batal-kontrak">Batalkan pesanan ini</button>' : ''}
     ${bisaBetul ? '<button class="kedua kecil-tombol" data-e="betul">Betulkan catatan terakhir</button>' : ''}</div>`)}</div>`;
 }
 
@@ -178,18 +315,24 @@ function pasangKontrak(c, item, w, ulang) {
     await rpc(fn, { ...arg, p_alasan: a }); setNotis(notis, 'kuning'); ulang();
   });
   const akhir = c.pemeriksaan.slice().sort((a, b) => b.urut - a.urut)[0];
-  jalan('pm', 'catat_permohonan', () => ({ p_kontrak: c.id, p_nomor: v('pm-nomor'), p_tanggal: v('pm-tanggal') }), 'Surat permohonan tercatat. Tim Pemeriksa dapat memeriksa barang.');
+  jalan('pm', 'catat_permohonan', () => ({ p_kontrak: c.id, p_nomor: v('pm-nomor'), p_tanggal: v('pm-tanggal') }), 'Surat permohonan tercatat.');
   jalan('pr', 'isi_pemeriksaan', () => ({ p_kontrak: c.id, p_data: { tanggal_periksa: v('pr-tanggal'), catatan: v('pr-catatan'),
-    item: [...kartu.querySelectorAll('[data-ki]')].map(tr => ({ kontrak_item_id: tr.dataset.ki, jumlah_baik: Number($('.b', tr).value), jumlah_tidak_baik: Number($('.tb', tr).value), kedaluwarsa: $('.kd', tr).value, catatan: $('.ct', tr).value })) } }), 'Hasil pemeriksaan tersimpan. Menunggu penetapan PPK.');
+    item: [...kartu.querySelectorAll('[data-ki]')].map(tr => ({ kontrak_item_id: tr.dataset.ki, jumlah_baik: Number($('.b', tr).value), jumlah_tidak_baik: Number($('.tb', tr).value), kedaluwarsa: $('.kd', tr)?.value || '', catatan: $('.ct', tr).value })) } }), '✓ Hasil pemeriksaan tersimpan. Sekarang giliran PPK menerbitkan dokumennya.');
   jalan('sesuai', 'putuskan_pemeriksaan', { p_pemeriksaan: akhir?.id, p_sesuai: true }, w.serah_terima === 'ba' ? 'BAHP terbit.' : 'Hasil pemeriksaan ditetapkan sesuai.', 'Tetapkan hasil pemeriksaan SESUAI?');
   jalan('tidak', 'putuskan_pemeriksaan', () => ({ p_pemeriksaan: akhir?.id, p_sesuai: false, p_batas_perbaikan: v('batas-perbaikan') }), 'Hasil ditetapkan tidak sesuai. Tim Pemeriksa memeriksa lagi setelah penyedia memperbaiki.', 'Tetapkan hasil pemeriksaan TIDAK SESUAI?');
-  jalan('bast', 'terbitkan_bast', () => ({ p_pemeriksaan: akhir?.id, p_luar: c.bentuk === 'inaproc' ? { nomor: v('b-nomor'), tanggal: v('b-tanggal'), tautan: v('b-tautan') } : null }), c.bentuk === 'inaproc' ? 'BAST INAPROC tercatat.' : 'BAST terbit.', c.bentuk === 'inaproc' ? null : 'Terbitkan BAST dengan nomor dan tanggal hari ini?');
+  jalan('bast', 'terbitkan_bast', { p_pemeriksaan: akhir?.id, p_luar: null }, 'BAST terbit.', 'Terbitkan BAST dengan nomor dan tanggal hari ini?');
   jalan('terima', 'catat_terima_sederhana', () => ({ p_kontrak: c.id, p_nomor: v('s-nomor'), p_tanggal: v('s-tanggal'), p_tautan: v('s-tautan') }), 'Serah terima tercatat.');
-  jalan('bapp', 'terbitkan_bapp', { p_kontrak: c.id }, 'BAPP terbit.', 'Terbitkan BAPP dengan nomor dan tanggal hari ini?');
+  const bacaKinerja = () => { const skor = [0, 1, 2, 3].map(n => Number($(`[data-skor="${n}"]`, kartu).value)); return skor.some(x => !x) ? null : { skor, ket: [0, 1, 2, 3].map(x => $(`[data-ket="${x}"]`, kartu).value) }; };
+  tekan(e('sepaket'), async () => {
+    const n = e('sepaket').dataset.nilai ? bacaKinerja() : { skor: null, ket: null }; if (!n) return pesan('Pilih skor keempat aspek penilaian.', true);
+    if (!confirm('Terbitkan dokumen dengan nomor dan tanggal hari ini?')) return;
+    const d = await rpc('terbitkan_sepaket', { p_kontrak: c.id, p_skor: n.skor, p_keterangan: n.ket });
+    setNotis(`✓ ${d.length} dokumen terbit: ${d.map(x => `${esc(NAMA_SURAT[x.jenis])} ${esc(x.nomor)}`).join(', ')}. <a href="#/cetak/${c.id}">Cetak semua dokumen</a>`); ulang();
+  });
   jalan('pb', 'terbitkan_bast_pengurus', { p_kontrak: c.id }, 'BAST KPA ke Pengurus Barang terbit.', 'Terbitkan BAST ke Pengurus Barang dengan nomor dan tanggal hari ini?');
   tekan(e('nilai'), async () => {
-    const skor = [0, 1, 2, 3].map(n => Number($(`[data-skor="${n}"]`, kartu).value)); if (skor.some(x => !x)) return pesan('Pilih skor keempat aspek.', true);
-    const n = await rpc('isi_penilaian_kinerja', { p_kontrak: c.id, p_skor: skor, p_keterangan: [0, 1, 2, 3].map(x => $(`[data-ket="${x}"]`, kartu).value) });
+    const isian = bacaKinerja(); if (!isian) return pesan('Pilih skor keempat aspek.', true);
+    const n = await rpc('isi_penilaian_kinerja', { p_kontrak: c.id, p_skor: isian.skor, p_keterangan: isian.ket });
     setNotis(`Penilaian tersimpan: <b>${angka(n)} (${predikatKinerja(n)})</b>.`); ulang();
   });
   alasanLalu(e('batal-kontrak'), `Alasan membatalkan pesanan ${c.nomor}?`, 'batalkan_kontrak', { p_kontrak: c.id }, 'Pesanan dibatalkan.');
@@ -231,7 +374,7 @@ async function halamanGabung() {
   const siap = [...kelompok.entries()].filter(([, d]) => d.length > 1);
   const terdekat = lepas.map(x => x.siklus_kamis).sort()[0];
   isi.innerHTML = `${judulHalaman('Gabung mingguan', jejak)}${ambilNotis()}
-    <p class="kecil">Permintaan dengan mata anggaran yang sama digabung menjadi satu surat ke PP. Yang disetujui Kapus sampai Rabu dikirim hari Kamis, atau hari kerja berikutnya bila libur. Permintaan mendesak tidak ikut dan langsung diproses sendiri.</p>
+    <p class="kecil">Permintaan dengan mata anggaran yang sama digabung menjadi satu surat ke PP.</p><details class="jelas"><summary>Penjelasan</summary><div>Yang disetujui Kapus sampai Rabu dikirim hari Kamis, atau hari kerja berikutnya bila libur. Permintaan mendesak tidak ikut dan langsung diproses sendiri.</div></details>
     ${siap.map(([ma, d]) => kotak(esc(d[0].pekerjaan), `<table class="tabel-kartu"><thead><tr><th></th><th>Paket</th><th>Unit</th><th class="angka">Nilai</th><th>Jadwal kirim ke PP</th></tr></thead><tbody>${d.map(x => `<tr><td data-label="Gabungkan"><input type="checkbox" data-ma="${ma}" value="${x.paket_id}" ${x.siklus_kamis === terdekat || x.siklus_kamis <= isoHariIni() ? 'checked' : ''} aria-label="Pilih ${esc(x.nomor_paket)}"></td><td data-label="Paket"><a href="#/p/${x.paket_id}">${esc(x.nomor_paket)}</a></td><td data-label="Unit">${esc(x.unit)}</td><td class="angka" data-label="Nilai">${rp(x.nilai_perkiraan)}</td><td data-label="Jadwal kirim">${tgl(x.siklus_kamis)}</td></tr>`).join('')}</tbody></table>
       <button data-gabung="${ma}">Gabungkan yang tercentang</button>`)).join('') || kotak('Belum ada yang bisa digabung', '<p class="kecil">Tidak ada dua permintaan atau lebih dengan mata anggaran yang sama.</p>')}
     ${jadi.length ? kotak('Gabungan yang belum dikirim ke PP', `<ul>${jadi.map(x => `<li><a href="#/p/${x.paket_id}">${esc(x.nomor_paket)}</a> · ${esc(x.pekerjaan)} · ${esc(x.unit)} · ${rp(x.nilai_perkiraan)}</li>`).join('')}</ul>`) : ''}
@@ -322,7 +465,7 @@ function naskahPesanan(s, ttd) {
       <p>Berdasarkan hasil pemeriksaan tersebut diperoleh kesimpulan:</p>
       ${x.sesuai ? '<p><b>SESUAI</b>. Barang/jasa pada lampiran memenuhi ketentuan kontrak dan dapat dilanjutkan ke serah terima.</p>' : `<p><b>TIDAK SESUAI</b>, karena terdapat bagian pekerjaan yang belum memenuhi ketentuan kontrak, yaitu:</p><ol>${kurang.map(i => `<li>${esc(i.nama)}: ${angka(i.tidak_baik)} ${esc(i.satuan)}, ${esc(i.catatan)}</li>`).join('') || `<li>${esc(x.catatan || '………………')}</li>`}</ol><p>Pekerjaan belum dapat diterima. Penyedia wajib memperbaiki atau mengganti paling lambat tanggal ${tgl(x.batas_perbaikan)}.</p>`}
       ${x.catatan && x.sesuai ? `<p>Catatan: ${esc(x.catatan)}</p>` : ''}<p>Demikian berita acara ini dibuat untuk dipergunakan sebagaimana mestinya.</p>${tanda}`,
-      lampiran: lampiran('LAMPIRAN BERITA ACARA HASIL PEMERIKSAAN', `<table class="rincian"><tr><th>No</th><th>Nama Barang</th><th>Spesifikasi</th><th>Dipesan</th><th>Diperiksa, baik</th><th>Tidak baik</th><th>Kedaluwarsa</th><th>Catatan</th></tr>${(x.item || []).map((i, n) => `<tr><td class="tengah">${n + 1}</td><td>${esc(i.nama)}</td><td>${esc(i.spesifikasi)}</td><td class="angka">${angka(i.dipesan)} ${esc(i.satuan)}</td><td class="angka">${angka(i.baik)}</td><td class="angka">${angka(i.tidak_baik)}</td><td>${i.kedaluwarsa ? tgl(i.kedaluwarsa) : '-'}</td><td>${esc(i.catatan || '-')}</td></tr>`).join('')}</table>${tanda}`) };
+      lampiran: lampiran('LAMPIRAN BERITA ACARA HASIL PEMERIKSAAN', (kd => `<table class="rincian"><tr><th>No</th><th>Nama Barang</th><th>Spesifikasi</th><th>Dipesan</th><th>Diperiksa, baik</th><th>Tidak baik</th>${kd ? '<th>Kedaluwarsa</th>' : ''}<th>Catatan</th></tr>${(x.item || []).map((i, n) => `<tr><td class="tengah">${n + 1}</td><td>${esc(i.nama)}</td><td>${esc(i.spesifikasi)}</td><td class="angka">${angka(i.dipesan)} ${esc(i.satuan)}</td><td class="angka">${angka(i.baik)}</td><td class="angka">${angka(i.tidak_baik)}</td>${kd ? `<td>${i.kedaluwarsa ? tgl(i.kedaluwarsa) : '-'}</td>` : ''}<td>${esc(i.catatan || '-')}</td></tr>`).join('')}</table>${tanda}`)((x.item || []).some(i => i.kedaluwarsa))) };
   }
   if (s.jenis === 'bast') {
     const tanda = m => duaTtd(ttdPenyedia('Yang Menyerahkan,<br>PIHAK KEDUA', m), ttdPpk('Yang Menerima,<br>PIHAK KESATU'));
@@ -359,16 +502,21 @@ async function ambilKontrak(id) {
 // Contoh surat dari penyedia: dicetak penyedia di atas kop usahanya sendiri
 async function cetakContohPermohonan(id) {
   const c = await ambilKontrak(id); if (!c) { $('#isi').innerHTML = '<p>Pesanan tidak ditemukan.</p>'; return; }
+  $('#isi').innerHTML = bilahCetak('Contoh surat permohonan penyedia', c.paket_id, '<p class="kecil">Kirim ke penyedia sebagai contoh. Penyedia mengisi nomor suratnya sendiri dan mencetaknya dengan kop usaha.</p>') + naskahPermohonan(c);
+}
+function naskahPermohonan(c) {
   const p = esc(c.paket.mata_anggaran.pekerjaan);
-  $('#isi').innerHTML = `${bilahCetak('Contoh surat permohonan penyedia', c.paket_id, '<p class="kecil">Kirim ke penyedia sebagai contoh. Penyedia mengisi nomor suratnya sendiri dan mencetaknya dengan kop usaha.</p>')}
-    <div class="surat"><p class="tengah">[Kop penyedia]</p><table class="tanpa-garis"><tr><td style="width:60%">Nomor : ………………<br>Lampiran : ………………<br>Perihal : Permohonan Penerimaan Hasil Pekerjaan ${p}</td><td>Jakarta, ………………<br><br>Kepada Yth.<br>Pejabat Pembuat Komitmen<br>Puskesmas Menteng Tahun Anggaran ${esc(c.paket.mata_anggaran.tahun)}<br>di Jakarta Pusat</td></tr></table>
+  return `<div class="surat"><p class="tengah">[Kop penyedia]</p><table class="tanpa-garis"><tr><td style="width:60%">Nomor : ………………<br>Lampiran : ………………<br>Perihal : Permohonan Penerimaan Hasil Pekerjaan ${p}</td><td>Jakarta, ………………<br><br>Kepada Yth.<br>Pejabat Pembuat Komitmen<br>Puskesmas Menteng Tahun Anggaran ${esc(c.paket.mata_anggaran.tahun)}<br>di Jakarta Pusat</td></tr></table>
     <p>Sehubungan dengan ${esc(NAMA_BENTUK[c.bentuk])} ${p} Nomor ${esc(c.nomor)} tanggal ${tgl(c.tanggal)}, dengan ini kami mengajukan permohonan penerimaan hasil pekerjaan kepada Pejabat Pembuat Komitmen Puskesmas Menteng.</p>
     <p>Penyelesaian pekerjaan ini sudah memperhatikan ketentuan dan persyaratan yang tercantum dalam dokumen pengadaan.</p><p>Demikian kami sampaikan, atas perhatiannya kami ucapkan terima kasih.</p>
     <div class="ttd">${esc(c.penyedia.nama)}<br><br><br><br><br><b><u>${esc(c.penyedia.pemilik)}</u></b><br>${esc(c.penyedia.jabatan_pemilik)}</div></div>`;
 }
 async function cetakPenilaian(id) {
   const c = await ambilKontrak(id), n = satu(c?.penilaian_kinerja); if (!n) { $('#isi').innerHTML = '<p>Penilaian belum diisi atau hanya dapat dilihat pejabat pengadaan.</p>'; return; }
-  $('#isi').innerHTML = `${bilahCetak('Formulir evaluasi kinerja', c.paket_id)}<div class="surat">${KOP}<p class="tengah"><b>FORMULIR EVALUASI KINERJA<br>${esc(c.penyedia.nama.toUpperCase())}</b></p>
+  $('#isi').innerHTML = bilahCetak('Formulir evaluasi kinerja', c.paket_id) + naskahPenilaian(c, n);
+}
+function naskahPenilaian(c, n) {
+  return `<div class="surat">${KOP}<p class="tengah"><b>FORMULIR EVALUASI KINERJA<br>${esc(c.penyedia.nama.toUpperCase())}</b></p>
     <table class="tanpa-garis identitas"><tr><td>Pekerjaan</td><td>: ${esc(c.paket.mata_anggaran.pekerjaan)}</td></tr><tr><td>Nomor kontrak</td><td>: ${esc(NAMA_BENTUK[c.bentuk])} ${esc(c.nomor)}, ${tgl(c.tanggal)}</td></tr></table>
     <table class="rincian"><tr><th>No</th><th>Aspek</th><th>Bobot</th><th>Skor (1/2/3)</th><th>Kriteria</th><th>Keterangan</th><th>Nilai</th></tr>${ASPEK_KINERJA.map(([a, b], i) => `<tr><td class="tengah">${i + 1}</td><td>${a}</td><td class="tengah">${b}%</td><td class="tengah">${n.skor[i]}</td><td>${KRITERIA_KINERJA[n.skor[i]]}</td><td>${esc(n.keterangan[i])}</td><td class="angka">${angka(b * n.skor[i] / 100)}</td></tr>`).join('')}
     <tr><td colspan="6"><b>Nilai akhir evaluasi</b></td><td class="angka"><b>${angka(n.nilai)}<br>(${predikatKinerja(n.nilai)})</b></td></tr></table>
