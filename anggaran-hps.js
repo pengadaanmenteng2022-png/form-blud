@@ -473,18 +473,30 @@ async function bagianTambahanFormulir({ f, item, giliran, peranLangkah, ulang })
 }
 
 // ---------- halaman Anggaran ----------
-async function halamanAnggaran() {
+async function halamanAnggaran(idAwal) {
   const isi = $('#isi'); isi.innerHTML = '<p>Memuat…</p>';
-  if (!pejabat()) { isi.innerHTML = judulHalaman('Anggaran', [['', 'Anggaran']]) + '<p>Halaman ini untuk pejabat pengelola anggaran.</p>'; return; }
+  if (!bisaBukaAnggaran()) { isi.innerHTML = judulHalaman('Anggaran', [['', 'Anggaran']]) + '<p>Halaman ini untuk pejabat pengelola anggaran.</p>'; return; }
   const tahun = KONFIG.tahunAnggaranBawaan, ma = await q(sb.from('mata_anggaran').select('id').eq('tahun', tahun).eq('aktif', true));
   const [pos, geser] = await Promise.all([rpc('anggaran_pos', { p_ma: ma.map(m => m.id) }), q(sb.from('pergeseran_anggaran').select('*, dari:mata_anggaran!pergeseran_anggaran_dari_id_fkey(kode,pekerjaan), ke:mata_anggaran!pergeseran_anggaran_ke_id_fkey(kode,pekerjaan), pegawai(nama)').eq('tahun', tahun).order('pada', { ascending: false }).limit(100))]);
   const jml = f => pos.reduce((t, p) => t + Number(p[f]), 0), sel = n => Number(n) < 0 ? `<span class="teks-merah">−${rp(-n)} ⚠</span>` : rp(n);
   isi.innerHTML = `${judulHalaman('Anggaran BLUD ' + tahun, [['', 'Anggaran']])}${ambilNotis()}
     <div class="ubin">${[['pagu', 'pagu'], ['terpakai', 'sudah terpakai'], ['akan', 'akan terpakai'], ['sisa', 'sisa']].map(([k, t]) => `<div><b class="uang">${rp(jml(k))}</b><span>${t}</span></div>`).join('')}</div>
-    <div id="pos-pilih"></div>
-    ${kotak('Per pos anggaran', `<label>Cari pos<input id="a-cari" placeholder="kode atau nama pos"></label><table class="tabel-kartu"><thead><tr><th>Pos</th><th class="angka">Pagu</th><th class="angka">Sudah terpakai</th><th class="angka">Akan terpakai</th><th class="angka">Sisa</th></tr></thead><tbody>${pos.map(p => `<tr data-cari="${esc((p.kode + ' ' + p.pekerjaan).toLowerCase())}"><td data-label="Pos"><button class="sebagai-tautan" data-pos="${p.id}">${esc(p.kode)} ${esc(p.pekerjaan)}</button></td><td class="angka" data-label="Pagu">${rp(p.pagu)}</td><td class="angka" data-label="Sudah terpakai">${rp(p.terpakai)}</td><td class="angka" data-label="Akan terpakai">${rp(p.akan)}</td><td class="angka" data-label="Sisa">${sel(p.sisa)}</td></tr>`).join('')}</tbody></table>`)}
+    ${kotak('Per pos anggaran', `<p class="kecil">Tekan nama pos untuk melihat dipakai apa saja.</p><label>Cari pos<input id="a-cari" placeholder="kode atau nama pos"></label><table class="tabel-kartu"><thead><tr><th>Pos</th><th class="angka">Pagu</th><th class="angka">Sudah terpakai</th><th class="angka">Akan terpakai</th><th class="angka">Sisa</th></tr></thead><tbody>${pos.map(p => `<tr data-cari="${esc((p.kode + ' ' + p.pekerjaan).toLowerCase())}"><td data-label="Pos"><button class="sebagai-tautan" data-pos="${p.id}" aria-expanded="false">${esc(p.kode)} ${esc(p.pekerjaan)}</button></td><td class="angka" data-label="Pagu">${rp(p.pagu)}</td><td class="angka" data-label="Sudah terpakai">${rp(p.terpakai)}</td><td class="angka" data-label="Akan terpakai">${rp(p.akan)}</td><td class="angka" data-label="Sisa">${sel(p.sisa)}</td></tr>`).join('')}</tbody></table>`)}
     ${kotak('Riwayat pergeseran', geser.length ? `<table class="tabel-kartu"><thead><tr><th>Waktu</th><th>Dari</th><th>Ke</th><th class="angka">Nilai</th><th>Alasan</th></tr></thead><tbody>${geser.map(g => `<tr><td data-label="Waktu"><div>${waktu(g.pada)}<div class="kecil">${esc(g.pegawai?.nama)}</div></div></td><td data-label="Dari">${esc(g.dari?.kode)} ${esc(g.dari?.pekerjaan)}</td><td data-label="Ke">${esc(g.ke?.kode)} ${esc(g.ke?.pekerjaan)}</td><td class="angka" data-label="Nilai">${rp(g.nilai)}</td><td data-label="Alasan"><div>${esc(g.alasan)}${g.lintas_jenis ? '<div class="kecil teks-merah">antara modal dan non-modal</div>' : ''}</div></td></tr>`).join('')}</tbody></table>` : '<p class="kecil">Belum ada pergeseran.</p>')}`;
-  $('#a-cari').oninput = e => { const c = e.target.value.trim().toLowerCase(); isi.querySelectorAll('[data-cari]').forEach(r => { r.hidden = !r.dataset.cari.includes(c); }); };
-  const buka = async id => { await panelAnggaran($('#pos-pilih'), new Map([[id, 0]]), { judul: 'Rincian pos', ulang: async () => { await halamanAnggaran(); } }); $('#pos-pilih').scrollIntoView({ behavior: 'smooth' }); };
-  isi.querySelectorAll('[data-pos]').forEach(b => tekan(b, () => buka(b.dataset.pos)));
+  $('#a-cari').oninput = e => { const c = e.target.value.trim().toLowerCase(); tutup(); isi.querySelectorAll('[data-cari]').forEach(r => { r.hidden = !r.dataset.cari.includes(c); }); };
+  // Rincian dibuka tepat di bawah baris yang ditekan (v24), jadi terlihat walaupun daftarnya panjang
+  const tutup = () => { isi.querySelectorAll('.rinci-pos').forEach(r => r.remove()); isi.querySelectorAll('[data-pos]').forEach(b => b.setAttribute('aria-expanded', 'false')); };
+  const buka = async b => {
+    const sudah = b.getAttribute('aria-expanded') === 'true'; tutup(); if (sudah) return;
+    const baris = document.createElement('tr'); baris.className = 'rinci-pos'; baris.innerHTML = '<td colspan="5"><div><p class="kecil">Memuat rincian…</p></div></td>';
+    b.closest('tr').after(baris); b.setAttribute('aria-expanded', 'true');
+    const wadah = $('div', baris), id = b.dataset.pos;
+    try {
+      const ada = await panelAnggaran(wadah, new Map([[id, 0]]), { judul: 'Rincian pos', ulang: () => halamanAnggaran(id) });
+      if (ada.length) { await $('[data-rinci]', wadah).onclick(); baris.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } else wadah.innerHTML = '<p class="kecil">Rincian pos ini tidak tersedia untuk peran Anda.</p>';
+    } catch (e) { tutup(); throw e; }
+  };
+  isi.querySelectorAll('[data-pos]').forEach(b => tekan(b, () => buka(b)));
+  const awal = idAwal && isi.querySelector(`[data-pos="${CSS.escape(idAwal)}"]`);
+  if (awal) { await buka(awal); awal.closest('tr').scrollIntoView({ block: 'center' }); }
 }

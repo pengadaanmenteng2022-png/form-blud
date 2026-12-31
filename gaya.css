@@ -462,3 +462,12 @@ button.tautan{background:none;color:var(--utama);padding:2px 0;margin:2px 0;text
 /* tombol utama langkah yang sedang dikerjakan tetap terlihat di tepi bawah layar */
 @media screen and (min-width:701px){#langkah-aktif .aksi-utama,#langkah-aktif .aksi-tetap:has(>button.besar){position:sticky;bottom:0;z-index:3;background:var(--kotak);border-top:1px solid var(--garis);margin-top:12px;padding:8px 0}}
 @media (max-width:480px){.kepanjangan{display:none}}
+/* ===== versi 24 (31 Des 2026) ===== */
+.rinci-pos>td{padding:0 0 12px 12px;background:var(--abu)}
+.rinci-pos .kartu{margin:10px 12px 0 0}
+[data-pos][aria-expanded=true]{font-weight:600}
+@media (max-width:700px){.tabel-kartu .rinci-pos>td{display:block;text-align:left;padding:0}.tabel-kartu .rinci-pos>td::before{display:none}.rinci-pos .kartu{margin:0;border:0}}
+/* menu di atas menempel, jadi tujuan gulir diberi jarak */
+html{scroll-padding:150px 0 20px}
+.renceng{border-top:1px solid var(--garis);padding:10px 0;margin:0}.renceng summary{line-height:1.6}#r-daftar input[type=date],.renceng td input[type=date]{width:160px;margin:0}
+.tabel-kartu td input[type=checkbox]{width:20px;height:20px;margin:0}

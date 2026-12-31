@@ -29,7 +29,7 @@ function kartuLangkah(daftar) {
   if (!daftar.length) return `<section class="kartu langkah-kini selesai"><h2>Paket ini sudah selesai</h2><p>Semua dokumen sudah terbit dan bertanda tangan.</p>${jejakTipis(9)}</section>`;
   const milik = daftar.filter(giliranSaya), l = milik.find(x => !x.terhalang) || milik[0] || daftar[0], ya = milik.includes(l), lain = daftar.filter(x => x !== l && !giliranSaya(x));
   const terhalang = ya && l.terhalang;
-  return `<section class="kartu langkah-kini ${ya && !terhalang ? '' : 'tunggu'}"><p class="lk-atas">${ya ? terhalang ? 'Menunggu Pengadministrasi' : 'Langkah Anda sekarang' : `Sekarang menunggu ${esc(sebutPeran(l.peran))}`}</p>
+  return `<section class="kartu langkah-kini ${ya && !terhalang ? '' : 'tunggu'}"><p class="lk-atas">${ya ? terhalang ? 'Menunggu tanda tangan dicatat' : 'Langkah Anda sekarang' : `Sekarang menunggu ${esc(sebutPeran(l.peran))}`}</p>
     <h2>${esc(l.judul)}${l.kontrak && daftar.some(x => x.kontrak && x.kontrak !== l.kontrak) ? ` <span class="kecil">${esc(l.kontrak.nomor)}</span>` : ''}</h2>${ya || l.info ? `<p>${ya ? l.apa : l.info}</p>` : ''}
     ${ya && l.cek?.length ? `<p class="lk-cek">Yang perlu dicek:</p><ul>${l.cek.map(c => `<li>${c}</li>`).join('')}</ul>` : ''}
     ${ya && l.cetak ? `<a class="tombol besar" href="#/cetak/${l.cetak}">Cetak semua dokumen</a>` : ''}

@@ -61,12 +61,10 @@ const NAMA_TINDAKAN = { ajukan: 'Diajukan', paraf: 'Diparaf', dilewati: 'Dilewat
   tetapkan_harga: 'Harga ditetapkan PPK', ulang_buka: 'Diajukan untuk persetujuan ulang', ulang_perencana: 'Persetujuan ulang: ditelaah Perencana', ulang_pemohon: 'Persetujuan ulang: penyesuaian disetujui pemohon',
   ulang_pptk: 'Persetujuan ulang: disetujui PPTK', ulang_setuju: 'Persetujuan ulang: disetujui KPA', ulang_kembali: 'Persetujuan ulang: dikembalikan',
   minta_bantuan_pp: 'PPK minta PP mengecek', tarik_bantuan_pp: 'Permintaan ke PP ditarik kembali PPK', usulan_pp: 'Hasil PP dikembalikan ke PPK', pakai_usulan_pp: 'PPK memakai usulan PP' };
-const NAMA_SURAT = { nota_dinas_pptk: 'Nota Dinas PPTK', surat_kpa_ppk: 'Surat KPA kepada PPK',
+const NAMA_SURAT = { usulan_anggaran: 'Usulan permohonan anggaran', nota_dinas_pptk: 'Nota Dinas PPTK', surat_kpa_ppk: 'Surat KPA kepada PPK',
   surat_ppk_pp: 'Surat PPK kepada PP', surat_pesanan: 'Surat Pesanan', spk: 'SPK', surat_perjanjian: 'Surat Perjanjian',
   ba_hasil_pl: 'BA Hasil Pengadaan Langsung', bahp: 'BAHP', bast: 'BAST penyedia ke PPK', bast_kpa: 'BAST PPK ke KPA',
   bast_pengurus_barang: 'BAST KPA ke Pengurus Barang', bapp: 'BAPP', lainnya: 'Lainnya' };
-// Huruf akhiran berita acara dalam satu transaksi (sama dengan generator BAST; aturannya di basis data)
-const HURUF_BA = { bahp: 'a', bast: 'b', bast_kpa: 'c', bast_pengurus_barang: 'd', bapp: 'e' };
 const STATUS_BOLEH_NOMOR = ['pemilihan', 'kontrak', 'diterima', 'selesai'];
 const bisaAmbilNomor = () => ['pengadministrasi', 'pp', 'ppk', 'admin'].some(punya);
 const NAMA_GUDANG = { farmasi: 'Farmasi (obat)', alkes: 'Alkes & BMHP', lab: 'Laboratorium', non_alkes: 'Non-alkes (ATK, cetakan, ART)', dapur: 'Dapur (bahan makanan)' };
@@ -221,7 +219,8 @@ function terapkanSebagai() {
   const daftar = peranPejabat();
   S.sebagai = MODE_UJI && daftar.length > 1 ? bacaLokal('cobaSebagai') : null;
   if (S.sebagai && !daftar.includes(S.sebagai)) S.sebagai = null;
-  S.peran = S.sebagai ? S.semuaPeran.filter(p => p.peran === S.sebagai || p.peran === 'pemohon' || p.peran === 'admin') : S.semuaPeran;
+  // Peran admin tidak ikut, supaya menu dan tugasnya sama dengan yang dilihat pemegang peran itu (v24)
+  S.peran = S.sebagai ? S.semuaPeran.filter(p => p.peran === S.sebagai || p.peran === 'pemohon') : S.semuaPeran;
 }
 function halamanMasuk() {
   $('#menu').innerHTML = '';
@@ -308,11 +307,13 @@ async function halamanBelumTerdaftar(ubah = false) {
     catch (e) { if ($('#d-kirim')) $('#d-kirim').disabled = false; }
   };
 }
+// Menu tiap peran mengikuti tabel yang dijawab Jonathan 31 Des 2026 (masukan No. 78)
+const bisaBukaAnggaran = () => ['perencana', 'pptk', 'ka_tu', 'kapus', 'ppk', 'admin'].some(punya);
 function gambarMenu() {
   const m = [['#/', 'Beranda'], ['#/baru', '+ Formulir baru']];
   m.push(['#/pantau', 'Pemantauan']);
-  if (['perencana', 'pptk', 'kapus', 'ka_tu', 'admin'].some(punya)) m.push(['#/anggaran', 'Anggaran']);
-  if (punya('pengadministrasi') || punya('admin') || punya('ppk') || punya('ka_tu')) m.push(['#/ttd', 'Tanda tangan basah']);
+  if (bisaBukaAnggaran()) m.push(['#/anggaran', 'Anggaran']);
+  if (bukaMenuTtd()) m.push(['#/ttd', 'Tanda tangan basah']);
   if (punya('ppk')) m.push(['#/gabung', 'Gabung mingguan']);
   if (bisaKelolaPenyedia()) m.push(['#/penyedia', 'Penyedia']);
   if (bisaAmbilNomor()) m.push(['#/nomor', 'Ambil nomor']);
@@ -326,7 +327,8 @@ function gambarMenu() {
   if ($('#sebagai')) $('#sebagai').onchange = e => {
     simpanLokal('cobaSebagai', e.target.value || null); terapkanSebagai(); gambarMenu();
     setNotis(e.target.value ? `Sekarang Anda mencoba sebagai <b>${esc(NAMA_PERAN[e.target.value])}</b>. Hanya tugas peran ini yang ditampilkan.` : 'Sekarang menampilkan semua peran Anda.');
-    arahkan();
+    // Halaman yang sedang dibuka belum tentu milik peran itu, jadi selalu mulai dari Beranda
+    if (/^#?\/?$/.test(location.hash)) arahkan(); else location.hash = '#/';
   };
   $('#siapa').textContent = S.saya.nama + (S.sebagai ? ' · sebagai ' + (NAMA_PERAN[S.sebagai] || S.sebagai) : '');
   const tm = $('#tombol-menu');
@@ -893,23 +895,9 @@ function riwayat(log) {
   return `<ul class="riwayat">${log.map(l => `<li><span class="kecil">${waktu(l.waktu)}</span> <b>${esc(NAMA_TINDAKAN[l.tindakan] || l.tindakan)}</b>
     ${l.langkah && NAMA_STATUS[l.langkah] && l.tindakan !== 'ajukan' ? '· ' + esc(NAMA_STATUS[l.langkah].replace('Menunggu ', '')) : ''} · ${esc(l.pegawai?.nama)}${l.catatan ? `<br><span class="kecil">${esc(l.catatan)}</span>` : ''}</li>`).join('')}</ul>`;
 }
-// Tanda tangan basah: 5 hari kerja hanya pengingat; yang mengunci adalah syarat sebelum BAST (basis data)
-const bisaCatatTtd = () => punya('pengadministrasi') || punya('admin');
-const isianTtd = s => `<span class="isian-ttd"><input type="date" data-s="${s.id}" min="${s.tanggal}" max="${isoHariIni()}" aria-label="Tanggal tanda tangan basah ${esc(s.nomor)}"> <button class="kecil-tombol" data-catat="${s.id}" data-nomor="${esc(s.nomor)}">Catat</button></span>`;
-function pasangCatatTtd(ulang) {
-  document.querySelectorAll('#isi [data-catat]').forEach(b => b.onclick = async () => {
-    const isian = $('input', b.closest('.isian-ttd')), t = isian.value;
-    if (!t) return pesan('Isi tanggal tanda tangan.', true);
-    if (!isian.checkValidity()) return pesan('Tanggal tanda tangan harus antara tanggal surat dan hari ini.', true);
-    if (!confirm(`Catat surat ${b.dataset.nomor} sudah bertanda tangan basah pada ${tgl(t)}? Setelah dicatat, surat ini tidak bisa dibatalkan.`)) return;
-    b.disabled = true;
-    try { await rpc('catat_ttd_basah', { p_surat: b.dataset.catat, p_tanggal: t }); } catch (e) { b.disabled = false; return; }
-    pesan('Tercatat.'); ulang();
-  });
-}
 function tabelSurat(surat) {
   return `<div class="tabel-gulir"><table><tr><th>Jenis</th><th>Nomor</th><th>Tanggal</th><th>TTD basah</th><th></th></tr>${surat.map(s => `<tr><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${esc(s.nomor)}</td><td>${tgl(s.tanggal)}</td>
-    <td>${s.status === 'batal' ? '<span class="label merah">nomor batal</span>' : s.ttd_basah_pada ? '<span class="label hijau">sudah, ' + tgl(s.ttd_basah_pada) + '</span>' : `<span class="label kuning">belum · ${s.batas_ttd_basah < isoHariIni() ? 'lewat target' : 'target'} ${tgl(s.batas_ttd_basah)}</span>${bisaCatatTtd() ? isianTtd(s) : ''}`}</td>
+    <td>${s.status === 'batal' ? '<span class="label merah">nomor batal</span>' : s.ttd_basah_pada ? '<span class="label hijau">sudah, ' + tgl(s.ttd_basah_pada) + '</span>' : `<span class="label kuning">belum · ${s.batas_ttd_basah < isoHariIni() ? 'lewat target' : 'target'} ${tgl(s.batas_ttd_basah)}</span>${bisaCatatTtd(s) ? isianTtd(s) : ''}`}</td>
     <td>${s.sumber === 'luar' ? '<span class="kecil">hanya nomornya dari SAPI, naskahnya dibuat sendiri</span>' : `<a class="tombol kecil-tombol" href="#/s/${s.id}">Lihat & cetak</a>`}</td></tr>`).join('')}</table></div>`;
 }
 
@@ -973,7 +961,7 @@ async function detailPaket(id) {
   });
   const belumTtd = surat.filter(s => s.status === 'terbit' && !s.ttd_basah_pada).length, belumBerkas = wajib.filter(s => !s.lengkap).length;
   const adaTugas = daftarUlang.some(u => u.giliran) || giliranPpk || giliranPp || !!tahap?.tugas.some(t => t.peran.some(punya));
-  const tabPaket = [['proses', 'Proses', adaTugas ? ['!', 'giliran Anda'] : null], ...(lihatHps ? [['dokumen', 'HPS & spesifikasi']] : []), ['barang', 'Barang'], ['surat', 'Dokumen', belumTtd && bisaCatatTtd() ? [belumTtd, 'belum bertanda tangan basah'] : null],
+  const tabPaket = [['proses', 'Proses', adaTugas ? ['!', 'giliran Anda'] : null], ...(lihatHps ? [['dokumen', 'HPS & spesifikasi']] : []), ['barang', 'Barang'], ['surat', 'Dokumen', belumTtd && surat.some(s => s.status === 'terbit' && !s.ttd_basah_pada && bisaCatatTtd(s)) ? [belumTtd, 'belum bertanda tangan basah'] : null],
     ['bayar', 'Pembayaran', belumBerkas && k.status === 'diterima' && bisaCentang ? [belumBerkas, 'berkas belum lengkap'] : null], ['riwayat', 'Riwayat']];
   const diminta = new URLSearchParams(location.hash.split('?')[1] || '').get('tab'), tabKini = tabPaket.some(t => t[0] === diminta) ? diminta : 'proses';
   const bagianTab = (a, h) => `<div id="isi-${a}" role="tabpanel" aria-labelledby="tab-${a}" ${a === tabKini ? '' : 'hidden'}>${h}</div>`;
@@ -1295,106 +1283,6 @@ async function cetakSurat(id) {
   satukanPenutup();
 }
 
-// ---------- ambil nomor dokumen & buku nomor ----------
-async function halamanNomor(paketId) {
-  const isi = $('#isi');
-  if (!bisaAmbilNomor()) { isi.innerHTML = judulHalaman('Ambil nomor dokumen', [['', 'Ambil nomor']]) + '<p>Halaman ini untuk Pengadministrasi, PP, dan PPK.</p>'; return; }
-  isi.innerHTML = '<p>Memuat…</p>';
-  const [paket, buku] = await Promise.all([
-    q(sb.from('paket').select('id,nomor_paket,nama_paket,status,metode').in('status', STATUS_BOLEH_NOMOR).order('dibuat_pada', { ascending: false }).limit(200)),
-    q(sb.from('surat').select('id,tahun,jenis,nomor_urut,akhiran,nomor,tanggal,status,alasan_batal,sumber,sumber_dana,perihal,paket_id,ttd_basah_pada,disetujui_oleh,pengambil:pegawai!surat_disetujui_oleh_fkey(nama),paket(nomor_paket,nama_paket)')
-      .order('tahun', { ascending: false }).order('nomor_urut', { ascending: false }).order('akhiran').limit(300))]);
-  const opsi = (arr, v) => arr.map(([a, b]) => `<option value="${esc(a)}" ${a === (v ?? '') ? 'selected' : ''}>${esc(b)}</option>`).join('');
-  isi.innerHTML = `${judulHalaman('Ambil nomor dokumen', [['', 'Ambil nomor']])}${ambilNotis()}
-   ${kotak('Ambil nomor', `<p class="kecil">Untuk dokumen yang naskahnya Anda ketik sendiri.</p><details class="jelas"><summary>Penjelasan</summary><div>Yang dibuatkan SAPI (Surat Pesanan, BAHP, BAST, BAPP) sudah bernomor otomatis, jadi tidak perlu ke sini. Tanggal selalu hari ini, jadi ambil nomor pada hari kejadiannya.</div></details>
-    <div class="grid"><label>Untuk <span class="wajib">*</span><select id="n-paket">${opsi([['', '(pilih)'], ['APBD', 'Pengadaan APBD (di luar formulir BLUD)'], ...paket.map(p => [p.id, p.nomor_paket + ' · ' + p.nama_paket])], paket.some(p => p.id === paketId) ? paketId : '')}</select></label>
-    <label>Jenis dokumen <span class="wajib">*</span><select id="n-jenis"></select></label>
-    <label id="wadah-transaksi">Transaksi berita acara<select id="n-transaksi"></select></label>
-    <label id="wadah-kode">Kode klasifikasi <span class="wajib">*</span><select id="n-kode">${opsi([['', '(pilih)'], ['PN.01.00', 'PN.01.00 · Rencana dan kebutuhan'], ['PN.01.01', 'PN.01.01 · Persiapan dan pemilihan'], ['PN.01.02', 'PN.01.02 · Kontrak dan serah terima']])}</select></label>
-    <label class="penuh">Perihal <span class="wajib">*</span><input id="n-perihal" maxlength="300" placeholder="mis. Belanja ATK, CV Contoh"></label></div>
-    <p class="kecil" id="ket-transaksi">Berita acara satu transaksi memakai satu nomor dasar: a = BAHP, b = BAST penyedia ke PPK, c = BAST PPK ke KPA, d = BAST KPA ke Pengurus Barang, e = BAPP.</p>
-    <button id="n-ambil" class="besar">Ambil nomor</button>`, 'Pengadministrasi / PP / PPK')}
-   ${kotak('Buku nomor', `<label>Cari<input id="n-cari" placeholder="nomor, perihal, paket, atau nama pengambil"></label><div id="n-buku"></div>`)}`;
-
-  const JENIS_BLUD = ['ba_hasil_pl', 'lainnya'];      // pesanan dan berita acara paket BLUD terbit dari halaman paket
-  const JENIS_APBD = ['nota_dinas_pptk', 'surat_kpa_ppk', 'surat_ppk_pp', 'surat_pesanan', 'bahp', 'bast', 'bast_kpa', 'bast_pengurus_barang', 'bapp', 'spk', 'surat_perjanjian', ...JENIS_BLUD];
-  const untuk = () => $('#n-paket').value;
-  const aturTransaksi = () => {
-    const ba = !!HURUF_BA[$('#n-jenis').value];
-    $('#wadah-transaksi').hidden = $('#ket-transaksi').hidden = !ba;
-    $('#wadah-kode').hidden = $('#n-jenis').value !== 'lainnya';
-    if (!ba) return;
-    // Satu pilihan per nomor dasar pada paket (atau APBD) yang dipilih
-    const dasar = new Map();
-    buku.filter(s => s.akhiran && (untuk() === 'APBD' ? s.sumber_dana === 'APBD' : s.paket_id === untuk())).forEach(s => {
-      const kunci = s.tahun + '/' + s.nomor_urut;
-      if (!dasar.has(kunci)) dasar.set(kunci, { id: s.id, urut: s.nomor_urut, perihal: s.perihal, akhiran: [] });
-      dasar.get(kunci).akhiran.push(s.akhiran + (s.status === 'batal' ? ' (batal)' : ''));
-    });
-    const daftar = [...dasar.values()].map(d => [d.id, `${d.urut} · ${d.perihal} · sudah ada: ${d.akhiran.join(', ')}`]);
-    // Paket BLUD: bawaan melanjutkan transaksi terakhir. APBD: harus dipilih sendiri, karena transaksinya tidak terikat paket.
-    $('#n-transaksi').innerHTML = opsi([...(untuk() === 'APBD' && daftar.length ? [['', '(pilih)']] : []), ...daftar, ['baru', 'Transaksi baru (nomor dasar baru)']], untuk() === 'APBD' && daftar.length ? '' : daftar.length ? daftar[0][0] : 'baru');
-  };
-  const isiPerihal = () => { const p = paket.find(x => x.id === untuk()); if (p && !$('#n-perihal').dataset.diubah) $('#n-perihal').value = p.nama_paket; };
-  const aturJenis = () => {
-    const lama = $('#n-jenis').value;
-    const daftar = untuk() === 'APBD' ? JENIS_APBD : paket.find(p => p.id === untuk())?.metode === 'e_purchasing' ? ['lainnya'] : JENIS_BLUD;
-    $('#n-jenis').innerHTML = opsi([['', '(pilih)'], ...daftar.map(j => [j, NAMA_SURAT[j] + (HURUF_BA[j] ? ` (akhiran ${HURUF_BA[j]})` : '')])], daftar.includes(lama) ? lama : '');
-    isiPerihal(); aturTransaksi();
-  };
-  $('#n-perihal').oninput = () => { $('#n-perihal').dataset.diubah = '1'; };
-  $('#n-paket').onchange = aturJenis; $('#n-jenis').onchange = aturTransaksi; aturJenis();
-
-  $('#n-ambil').onclick = async () => {
-    const jenis = $('#n-jenis').value, perihal = $('#n-perihal').value.trim(), tr = $('#n-transaksi').value;
-    if (!untuk()) return pesan('Pilih paket atau APBD.', true);
-    if (!jenis) return pesan('Pilih jenis dokumen.', true);
-    if (HURUF_BA[jenis] && !tr) return pesan('Pilih transaksi yang ada atau transaksi baru.', true);
-    if (jenis === 'lainnya' && !$('#n-kode').value) return pesan('Pilih kode klasifikasi.', true);
-    if (!perihal) return pesan('Isi perihal.', true);
-    if (!confirm(`Ambil nomor ${NAMA_SURAT[jenis]} bertanggal hari ini?\n\n${perihal}`)) return;
-    $('#n-ambil').disabled = true;       // mencegah nomor terambil dua kali karena klik ganda
-    try {
-      const hasil = (await rpc('ambil_nomor_dokumen', { p_jenis: jenis, p_perihal: perihal, p_paket: untuk() === 'APBD' ? null : untuk(),
-        p_transaksi: HURUF_BA[jenis] && tr !== 'baru' ? tr : null, p_transaksi_baru: !!HURUF_BA[jenis] && tr === 'baru',
-        p_kode: jenis === 'lainnya' ? $('#n-kode').value : null }))[0];
-      const dasar = HURUF_BA[jenis] ? hasil.nomor.match(/^\d+/)[0] : '';
-      setNotis(`Nomor ${esc(NAMA_SURAT[jenis])}: <b class="nomor-besar">${esc(hasil.nomor)}</b> tanggal <b>${tgl(hasil.tanggal)}</b>.${dasar ? `<br><span class="kecil">Di generator BAST, isi "Nomor dasar berita acara" dengan <b>${dasar}</b>.</span>` : ''}`);
-      halamanNomor(paketId);
-    } catch (e) { $('#n-ambil').disabled = false; }
-  };
-
-  const gambarBuku = () => {
-    const c = $('#n-cari').value.trim().toLowerCase();
-    const baris = buku.filter(s => !c || [s.nomor, s.perihal, s.paket?.nomor_paket, s.paket?.nama_paket, s.pengambil?.nama, NAMA_SURAT[s.jenis]].join(' ').toLowerCase().includes(c));
-    $('#n-buku').innerHTML = baris.length ? `<table class="tabel-kartu"><thead><tr><th>Nomor</th><th>Tanggal</th><th>Dokumen</th><th>Perihal</th><th>Diambil</th><th></th></tr></thead><tbody>${baris.map(s => {
-      const bolehBatal = s.sumber === 'luar' && s.status !== 'batal' && !s.ttd_basah_pada && (punya('pengadministrasi') || punya('admin') || s.disetujui_oleh === S.saya.id);
-      return `<tr><td data-label="Nomor"><b>${esc(s.nomor)}</b></td><td data-label="Tanggal">${tgl(s.tanggal)}</td><td data-label="Dokumen">${esc(NAMA_SURAT[s.jenis])}<br><span class="kecil">${esc(s.sumber_dana)}${s.paket ? ` · <a href="#/p/${s.paket_id}">${esc(s.paket.nomor_paket)}</a>` : ''}</span></td>
-        <td data-label="Perihal">${esc(s.perihal || s.paket?.nama_paket)}${s.status === 'batal' ? `<br><span class="label merah">batal</span> <span class="kecil">${esc(s.alasan_batal)}</span>` : ''}</td>
-        <td data-label="Diambil">${s.sumber === 'sistem' ? 'otomatis' : esc(s.pengambil?.nama)}</td><td>${bolehBatal ? `<button class="kedua kecil-tombol" data-batal="${s.id}" data-nomor="${esc(s.nomor)}">Batalkan</button>` : ''}</td></tr>`; }).join('')}</tbody></table>
-      ${buku.length === 300 ? '<p class="kecil">Menampilkan 300 nomor terbaru.</p>' : ''}` : '<p class="kecil">Tidak ada nomor yang cocok.</p>';
-    $('#n-buku').querySelectorAll('[data-batal]').forEach(b => b.onclick = async () => {
-      const alasan = prompt(`Alasan membatalkan nomor ${b.dataset.nomor}? Nomor tetap tercatat dan tidak dipakai lagi.`);
-      if (alasan === null) return;
-      if (!alasan.trim()) return pesan('Alasan wajib diisi.', true);
-      await rpc('batalkan_nomor_dokumen', { p_surat: b.dataset.batal, p_alasan: alasan });
-      setNotis(`Nomor ${esc(b.dataset.nomor)} dibatalkan.`, 'kuning'); halamanNomor(paketId);
-    });
-  };
-  $('#n-cari').oninput = gambarBuku; gambarBuku();
-}
-
-// ---------- tanda tangan basah ----------
-async function halamanTtd() {
-  const data = await q(sb.from('surat_ttd_tertunda').select('*').order('batas_ttd_basah'));
-  const bisa = bisaCatatTtd();
-  $('#isi').innerHTML = `${judulHalaman('Tanda tangan basah', [['', 'Tanda tangan basah']])}
-   <p class="kecil">Surat yang sudah disetujui di sistem tetapi kertasnya belum ditandatangani.</p><details class="jelas"><summary>Penjelasan</summary><div>Target 5 hari kerja hanya pengingat dan tidak menghentikan proses. Namun, BAST atau serah terima baru bisa dicatat setelah Nota Dinas, Surat KPA, Surat PPK, dan surat pesanan atau kontraknya bertanda tangan.
-   ${bisa ? 'Setelah kertas kembali bertanda tangan, isi tanggalnya lalu tekan <b>Catat</b>. Tombol yang sama ada di tabel Surat pada halaman formulir dan paket.' : 'Pencatatan dilakukan Pengadministrasi; halaman ini untuk memantau.'}</div></details>
-   ${kotak(`Belum ditandatangani (${data.length})`, data.length ? `<div class="tabel-gulir"><table><tr><th>Nomor</th><th>Jenis</th><th>Tanggal</th><th>Target</th>${bisa ? '<th>Tanggal TTD</th>' : ''}</tr>${data.map(s => `<tr><td>${s.sumber === 'luar' ? esc(s.nomor) : `<a href="#/s/${s.id}">${esc(s.nomor)}</a>`}</td><td>${esc(NAMA_SURAT[s.jenis])}</td><td>${tgl(s.tanggal)}</td>
-   <td>${s.terlambat ? '<span class="label kuning">lewat target</span> ' : ''}${tgl(s.batas_ttd_basah)}</td>${bisa ? `<td>${isianTtd(s)}</td>` : ''}</tr>`).join('')}</table></div>` : '<p class="kecil">Tidak ada. Semua surat sudah ditandatangani.</p>')}`;
-  pasangCatatTtd(halamanTtd);
-}
 
 // ---------- admin: pegawai & peran (v8: pegawai baru, pilihan dari daftar, jejak perubahan) ----------
 const DAFTAR_PERAN = Object.keys(NAMA_PERAN);
