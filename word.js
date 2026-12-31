@@ -81,4 +81,4 @@ async function unduhWord(html, nama) {
 const catatanWord = '<p class="kecil">Kirim ke penyedia untuk ditandatangani. Berkas Word bisa diubah, jadi cocokkan isinya saat dokumen kembali.</p>';
 // Tombol unduh untuk daftar dokumen { nama, html }
 const tombolWord = d => `<div class="baris-tombol word-penyedia">${d.map((x, n) => `<button type="button" class="kedua kecil-tombol" data-word="${n}">Word: ${esc(x.nama)}</button>`).join('')}</div>`;
-const pasangWord = (wadah, d, penyedia) => wadah.querySelectorAll('[data-word]').forEach(b => tekan(b, async () => { const x = d[b.dataset.word]; await unduhWord(x.html, `${x.nama} - ${penyedia}`); pesan('Berkas Word terunduh.'); }));
+const pasangWord = (wadah, d, penyedia) => wadah.querySelectorAll('[data-word]').forEach(b => tekan(b, async () => { const x = d[b.dataset.word]; await unduhWord(denganMeterai(x.html), `${x.nama} - ${penyedia}`); pesan('Berkas Word terunduh.'); }));

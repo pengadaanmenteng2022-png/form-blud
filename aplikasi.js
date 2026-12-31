@@ -1052,7 +1052,10 @@ async function detailPaket(id) {
       : panelAnggaran($('#anggaran-paket'), new Map([[k.mata_anggaran_id, Number(k.nilai_perkiraan)]]), { paket: id, label: 'Paket ini', ulang, siap: pos }),
     !lihatHps ? null : gambarDokumen($('#dokumen'), { k: hargaTetap ? k : { ...k, nilai_hps: null }, item, temuan, harga, keperluan: dariGabungan ? '' : k.formulir.keperluan, ulang })]);
   pasangCatatTtd(ulang);
-  const langkah = lanjut ? langkahPesanan : ['digabung', 'batal'].includes(k.status) ? null : [langkahAwal(k, { daftarUlang, diPp, hargaTetap, surat, lihatHps })];
+  // Barang yang belum cukup harganya dan belum ada alasannya, misalnya barang susulan. Harga belum bisa ditetapkan (dijaga juga di basis data).
+  const surveiKurang = hargaTetap || !k.hasil_cek_katalog || (k.alasan_pembanding || '').trim() ? [] : kelompokKembar(item).filter(g => g.ids.some(x => temuan.filter(t => t.item_id === x && t.harga && t.layak !== false).length < 3));
+  surveiKurang.forEach(g => { g.tinggalSimpan = temuanKelompok(g, temuan).filter(t => t.harga && t.layak !== false).length >= 3; });
+  const langkah = lanjut ? langkahPesanan : ['digabung', 'batal'].includes(k.status) ? null : [langkahAwal(k, { daftarUlang, diPp, hargaTetap, surat, lihatHps, surveiKurang })];
   const pemilikCek = diPp ? 'PP / Tenaga Pendukung PP' : 'PPK';
   const pengecek = jejakSimpan('cek_katalog')?.sebagai_peran;
   const judulCek = `Sudah dicek${pengecek ? ' ' + NAMA_PERAN[pengecek] : ''}: ${(NAMA_HASIL[k.hasil_cek_katalog] || '').toLowerCase()}`;
@@ -1072,8 +1075,8 @@ async function detailPaket(id) {
     if (giliranPp || !k.hasil_cek_katalog) $('#cek').firstElementChild.classList.add('sorot');
     // Isian kotak 1 ikut tersimpan saat tombol utama ditekan, supaya tidak ada yang tertinggal
     const ringkasSurvei = () => {
-      const baris = [...$('#cek').querySelectorAll('.baris-temuan')].map(bacaBaris).filter(t => Number(t.harga) > 0), h = pratinjauUsulan(item, baris, { disetujui: Number(k.nilai_perkiraan), sisa: Number(pos[0]?.sisa || 0), bobot: Number(bobot[0]?.nilai ?? 0.5) });
-      h.h.forEach(x => { $(`.temuan-barang[data-item="${x.i.id}"] .ringkas-harga`, $('#cek')).innerHTML = x.n ? `${x.n} harga dihitung · rata-rata ${rp(Math.round(x.rata))} · tertinggi ${rp(Math.round(x.hi))} · <b>usulan ${rp(x.usulan)}</b>` : ''; });
+      const baris = [...$('#cek').querySelectorAll('.baris-temuan')].flatMap(el => sebarTemuan(el, bacaBaris(el))).filter(t => Number(t.harga) > 0), h = pratinjauUsulan(item, baris, { disetujui: Number(k.nilai_perkiraan), sisa: Number(pos[0]?.sisa || 0), bobot: Number(bobot[0]?.nilai ?? 0.5) });
+      h.h.forEach(x => { const w = $(`.temuan-barang[data-item="${x.i.id}"] .ringkas-harga`, $('#cek')); if (w) w.innerHTML = x.n ? `${x.n} harga dihitung · rata-rata ${rp(Math.round(x.rata))} · tertinggi ${rp(Math.round(x.hi))} · <b>usulan ${rp(x.usulan)}</b>` : ''; });
       $('#wadah-pembanding').hidden = !h.kurang.length;
       // Kurang dari tiga harga hanya boleh disimpan bila ada alasannya (masukan No. 67)
       const kurang = h.kurang.length && !$('#alasan-pembanding').value.trim(), tb = $('#simpan-cek') || $('#u-kembali');
@@ -1110,7 +1113,7 @@ async function detailPaket(id) {
     const isiCek = isiTabel([['Catatan', esc(k.catatan_cek_katalog), true], ['Alasan pembanding kurang dari tiga', esc(k.alasan_pembanding), true]]) + tabelTemuan(item, temuan);
     if (giliranPp && k.usulan_pada && k.usulan_pada > k.bantuan_pp_diminta_pada) tampilTersimpan($('#cek'), isiCek + isiTabel([['Usulan metode', esc(NAMA_METODE[k.usulan_metode])], ['Catatan untuk PPK', esc(k.usulan_catatan_pp), true]]) +
       '<p class="kecil">Belum dikirim. PPK baru bisa melanjutkan setelah Anda menekan tombol di bawah.</p>', jejakSimpan('cek_katalog'), ulang, k.hasil_cek_katalog ? judulCek : 'Sudah disimpan');
-    else if (giliranPpk && k.hasil_cek_katalog) tampilTersimpan($('#cek'), isiCek, jejakSimpan('cek_katalog'), ulang, judulCek);
+    else if (giliranPpk && k.hasil_cek_katalog && !surveiKurang.length) tampilTersimpan($('#cek'), isiCek, jejakSimpan('cek_katalog'), ulang, judulCek);
     pasangDraf('p' + id, $('#cek'), [giliranPp, k.hasil_cek_katalog, k.catatan_cek_katalog, k.alasan_pembanding, k.usulan_pada, k.bantuan_pp_diminta_pada, urutTemuan], ringkasSurvei);
   } else {
     const jj = jejakSimpan('cek_katalog');
@@ -1132,7 +1135,7 @@ async function detailPaket(id) {
         <div class="grid"><label>Fitur SPSE (bila ada)<input id="spse" value="${esc(k.fitur_spse)}"></label><label>Alasan fitur SPSE<input id="alasan-spse" value="${esc(k.alasan_fitur_spse)}"></label></div>
       </div>
       <label class="penuh">Spesifikasi ringkas<textarea id="spek">${esc(k.spesifikasi_ringkas)}</textarea></label></div>
-      ${spekIsian.length ? `<h4>Spesifikasi barang <span class="wajib">*</span></h4><p class="kecil">Belum diisi di formulir. Wajib sebelum dikirim ke PP, karena tercetak di Spesifikasi, Surat Pesanan, dan BAST.</p>${spekIsian.map(i => `<label class="penuh">${esc(i.nama)} <span class="kecil">${angka(i.jumlah_disetujui)} ${esc(i.satuan)}</span><input class="spek-item" data-item="${i.id}" maxlength="1000" value="${esc(i.spesifikasi)}" placeholder="mis. ukuran, bahan, kapasitas, isi per kemasan"></label>`).join('')}` : ''}
+      ${spekIsian.length ? `<h4>Spesifikasi barang <span class="wajib">*</span></h4><p class="kecil">Belum diisi di formulir. Wajib sebelum dikirim ke PP, karena tercetak di Spesifikasi, Surat Pesanan, dan BAST.</p>${kelompokKembar(spekIsian).map(g => { const i = g.i; return `<label class="penuh">${esc(i.nama)} <span class="kecil">${angka(g.jumlah)} ${esc(i.satuan)}</span><input class="spek-item" data-item="${g.ids.join(' ')}" maxlength="1000" value="${esc(i.spesifikasi)}" placeholder="mis. ukuran, bahan, kapasitas, isi per kemasan"></label>`; }).join('')}` : ''}
       ${temuan.length ? '<p><button type="button" class="kedua kecil-tombol" id="isi-penilaian">Isi penilaian dari survei harga</button> <span class="kecil">Masih bisa diubah sebelum disimpan.</span></p>' : ''}
       <details class="jelas"><summary>Yang wajib sebelum dikirim</summary><div>Yang wajib sebelum Kirim ke PP: hasil cek katalog, penetapan harga, metode, kode RUP, penilaian tertulis, dan spesifikasi setiap barang.</div></details>
       <button id="simpan-ppk" class="kedua">Simpan</button>
@@ -1153,7 +1156,7 @@ async function detailPaket(id) {
     $('#metode').onchange = aturTampil; $('#hasil').onchange = aturTampil; aturTampil();
     if ($('#isi-penilaian')) $('#isi-penilaian').onclick = () => {
       if ($('#penilaian').value.trim() && !confirm('Ganti penilaian yang sudah tertulis?')) return;
-      $('#penilaian').value = 'Hasil survei harga: ' + item.map(i => { const v = temuan.filter(t => t.item_id === i.id && t.harga && t.layak !== false), n = v.map(t => hargaBanding(t, i.jumlah_disetujui)), h = harga.find(x => x.item_id === i.id);
+      $('#penilaian').value = 'Hasil survei harga: ' + kelompokKembar(item).map(g => { const i = g.i, v = temuanKelompok(g, temuan).filter(t => t.harga && t.layak !== false), n = v.map(t => hargaBanding(t, g.jumlah)), h = harga.find(x => x.item_id === i.id);
         return `${i.nama} memiliki ${v.length} harga pembanding${v.length ? `, terendah ${rp(Math.round(Math.min(...n)))} dan tertinggi ${rp(Math.round(Math.max(...n)))}` : ''}${hargaTetap && h ? `, ditetapkan ${rp(h.harga)}` : ''}`; }).join('; ') + `. ${hargaTetap ? `Nilai seluruhnya ${rp(k.nilai_hps)}, tidak melebihi nilai yang disetujui KPA sebesar ${rp(k.nilai_perkiraan)}.` : ''}`;
     };
     const simpanPpk = async () => {
@@ -1162,7 +1165,7 @@ async function detailPaket(id) {
         penilaian_ppk: $('#penilaian').value.trim() || undefined, alasan_pengecualian_epurch: ep ? undefined : $('#alasan-ep').value.trim() || undefined,
         fitur_spse: ep ? undefined : $('#spse').value.trim() || undefined, alasan_fitur_spse: ep ? undefined : $('#alasan-spse').value.trim() || undefined,
         spesifikasi_ringkas: $('#spek').value.trim() || undefined };
-      const spek = Object.fromEntries([...document.querySelectorAll('.spek-item')].filter(x => x.value.trim() !== (x.defaultValue || '').trim()).map(x => [x.dataset.item, x.value.trim()]));
+      const spek = Object.fromEntries([...document.querySelectorAll('.spek-item')].filter(x => x.value.trim() !== (x.defaultValue || '').trim()).flatMap(x => x.dataset.item.split(' ').map(y => [y, x.value.trim()])));
       if (Object.keys(spek).length) await rpc('lengkapi_spesifikasi', { p_paket: id, p_data: spek });
       await rpc('ppk_isi_paket', { p_paket: id, p_data: d });
     };
@@ -1219,7 +1222,7 @@ async function detailPaket(id) {
   // 3. Reviu PP
   if (k.status === 'dikirim_ke_pp' && punya('pp')) {
     $('#reviu').innerHTML = kotak('4. Periksa kiriman PPK', `${isiTabel([['Metode', esc(NAMA_METODE[k.metode])], ['Kode RUP', esc(k.kode_rup)], [LABEL_HPS(hpsWajib(k.metode, k.nilai_hps)), rp(k.nilai_hps)], ['Penilaian PPK', esc(k.penilaian_ppk), true]])}
-      <div class="tabel-gulir"><table><tr><th>Barang/jasa</th><th class="angka">Jumlah</th><th class="angka">Harga ditetapkan</th><th class="angka">Total</th></tr>${item.map(i => { const h = Number(harga.find(x => x.item_id === i.id)?.harga || 0); return `<tr><td>${esc(i.nama)}<br><span class="kecil">${esc(i.spesifikasi)}</span></td><td class="angka">${angka(i.jumlah_disetujui)} ${esc(i.satuan)}</td><td class="angka">${h ? rp(h) : '-'}</td><td class="angka">${h ? rp(h * i.jumlah_disetujui) : '-'}</td></tr>`; }).join('')}</table></div><label>Catatan (wajib bila dikembalikan)<textarea id="cat-reviu"></textarea></label>
+      <div class="tabel-gulir"><table><tr><th>Barang/jasa</th><th class="angka">Jumlah</th><th class="angka">Harga ditetapkan</th><th class="angka">Total</th></tr>${item.map(i => { const h = Number(harga.find(x => x.item_id === i.id)?.harga || 0); return `<tr><td>${esc(i.nama)}<br><span class="kecil">${esc([i.spesifikasi, dariGabungan ? i.formulir?.unit?.nama : ''].filter(Boolean).join(' · '))}</span></td><td class="angka">${angka(i.jumlah_disetujui)} ${esc(i.satuan)}</td><td class="angka">${h ? rp(h) : '-'}</td><td class="angka">${h ? rp(h * i.jumlah_disetujui) : '-'}</td></tr>`; }).join('')}</table></div><label>Catatan (wajib bila dikembalikan)<textarea id="cat-reviu"></textarea></label>
       <div class="aksi-utama"><button id="sesuai" class="besar">Sesuai, lanjut ke pesanan</button> <button class="bahaya" id="tolak">Kembalikan ke PPK</button></div>`, 'Pejabat Pengadaan');
     $('#reviu').firstElementChild.classList.add('sorot');
     $('#sesuai').onclick = async () => { await rpc('reviu_pp', { p_paket: id, p_sesuai: true, p_catatan: $('#cat-reviu').value || null }); setNotis(k.metode === 'e_purchasing' ? `✓ Kiriman PPK sesuai. Berikutnya, ${await rpc('pemesan', { p_paket: id }) === 'pp' ? 'pesan barangnya di INAPROC dengan akun PP' : 'PPK memesan di INAPROC karena nilainya di atas Rp200 juta'}.` : '✓ Kiriman PPK sesuai. Berikutnya, buat pesanannya.'); ulang(); };
@@ -1329,9 +1332,9 @@ async function cetakSurat(id) {
   }
   const hanyaLampiran = !!new URLSearchParams(location.hash.split('?')[1] || '').get('lampiran');
   const { naskah, lampiran, utama } = await naskahSurat(s, { hanyaLampiran, checklist: true });
-  $('#isi').innerHTML = `<div class="jangan-cetak">${judulHalaman(esc(NAMA_SURAT[s.jenis] || 'Surat') + ' ' + esc(s.nomor || ''), [['', NAMA_SURAT[s.jenis] || 'Surat']])}<p><button onclick="print()" class="besar">Cetak / simpan PDF</button> ${lampiran && !naskah ? (hanyaLampiran ? `<a class="tombol kedua" href="#/s/${s.id}">Lihat surat lengkap</a>` : `<a class="tombol kedua" href="#/s/${s.id}?lampiran=1">Cetak lampiran saja</a>`) : ''} <a class="tombol kedua" href="javascript:history.back()">Kembali</a></p>${DOK_PENYEDIA.includes(s.jenis) ? tombolWord([{ nama: NAMA_SURAT[s.jenis] }]) + catatanWord : ''}</div>
+  $('#isi').innerHTML = `<div class="jangan-cetak">${judulHalaman(esc(NAMA_SURAT[s.jenis] || 'Surat') + ' ' + esc(s.nomor || ''), [['', NAMA_SURAT[s.jenis] || 'Surat']])}<p><button onclick="print()" class="besar">Cetak / simpan PDF</button> ${lampiran && !naskah ? (hanyaLampiran ? `<a class="tombol kedua" href="#/s/${s.id}">Lihat surat lengkap</a>` : `<a class="tombol kedua" href="#/s/${s.id}?lampiran=1">Cetak lampiran saja</a>`) : ''} <a class="tombol kedua" href="javascript:history.back()">Kembali</a></p>${DOK_PENYEDIA.includes(s.jenis) ? tombolWord([{ nama: NAMA_SURAT[s.jenis] }]) + catatanWord : ''}${centangMeterai(utama + lampiran)}</div>
    ${hanyaLampiran ? '' : utama}${lampiran}`;
-  satukanPenutup(); pasangWord($('#isi'), [{ nama: `${s.jenis.toUpperCase()} ${s.nomor}`, html: utama + lampiran }], s.isi.kontrak?.penyedia?.nama || 'penyedia');
+  satukanPenutup(); pasangMeterai(); pasangWord($('#isi'), [{ nama: `${s.jenis.toUpperCase()} ${s.nomor}`, html: utama + lampiran }], s.isi.kontrak?.penyedia?.nama || 'penyedia');
 }
 
 

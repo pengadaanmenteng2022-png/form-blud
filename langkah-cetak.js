@@ -11,7 +11,7 @@ const JUDUL_LANGKAH = ['Survei harga', 'Tetapkan harga', 'Metode, kode RUP, dan 
 const tabelTtd = surat => !surat.length ? '' : `<div class="tabel-gulir"><table><tr><th>Surat</th><th>Nomor</th><th>Tanggal tanda tangan di kertas</th></tr>${surat.map(s => `<tr><td>${esc(NAMA_SURAT[s.jenis])}</td><td><a href="#/s/${s.id}">${esc(s.nomor)}</a></td><td>${isianTtd(s)}</td></tr>`).join('')}</table></div>`;
 
 // Tahap sebelum pesanan. Aturannya tetap dijaga di basis data.
-function langkahAwal(k, { daftarUlang, diPp, hargaTetap, surat, lihatHps }) {
+function langkahAwal(k, { daftarUlang, diPp, hargaTetap, surat, lihatHps, surveiKurang = [] }) {
   const u = daftarUlang.find(x => !['disetujui', 'dikembalikan_ppk'].includes(x.status));
   if (u) return { no: 2, peran: [u.status.replace('menunggu_', '')], giliran: u.giliran, ulang: true, judul: 'Persetujuan ulang harga', apa: 'Harga hasil survei melebihi nilai yang disetujui KPA, jadi perlu disetujui lagi.', cek: u.giliran ? ['Baca catatan pengajuan kembali.', 'Bandingkan harga semula dengan harga hasil survei.'] : [] };
   if (k.status === 'dikirim_ke_pp') { const s = surat.find(x => x.jenis === 'surat_ppk_pp' && x.status === 'terbit');
@@ -20,6 +20,9 @@ function langkahAwal(k, { daftarUlang, diPp, hargaTetap, surat, lihatHps }) {
   const kembali = k.status === 'dikembalikan_ke_ppk' && k.catatan_reviu_pp ? `Paket dikembalikan dengan catatan: <b>${esc(k.catatan_reviu_pp)}</b>` : '';
   if (!k.hasil_cek_katalog) return { no: 1, peran: ['ppk'], judul: 'Mulai survei harga', ...(S.isiSendiri === k.id ? { apa: 'Anda memilih mengisi survei sendiri.', cek: ['Hasil cek INAPROC.', '3 sampai 5 harga untuk setiap barang.'] } : { apa: 'Pilih salah satu: minta PP menyurvei, atau isi sendiri.', cek: [] }) };
   if (!lihatHps) return { no: 2, peran: ['ppk'], judul: 'PPK menyiapkan paket', apa: '', cek: [] };
+  if (surveiKurang.length) { const nama = d => esc(d.map(g => g.i.nama).join(', ')), kosong = surveiKurang.filter(g => !g.tinggalSimpan), ikut = surveiKurang.filter(g => g.tinggalSimpan);
+    return { no: 1, peran: ['ppk'], judul: 'Lengkapi survei harga', apa: `${kembali ? kembali + '<br>' : ''}Harga baru bisa ditetapkan setelah survei setiap barang lengkap.`,
+      cek: [...(kosong.length ? [`Belum punya 3 harga: ${nama(kosong)}. Isi di bawah, atau tulis alasannya. Bisa juga minta PP menyurvei lagi.`] : []), ...(ikut.length ? [`${nama(ikut)} memakai survei barang yang sama. Cukup tekan Simpan hasil cek.`] : [])] }; }
   if (!hargaTetap) return { no: 2, peran: ['ppk'], judul: 'Tetapkan harga', apa: kembali || 'Survei harga sudah selesai. Harga usulan sudah terisi dan boleh Anda ubah.', cek: ['Hasil survei harga, di kotak "1. Survei harga" di bawah.', 'Harga setiap barang masuk akal.', 'Total tidak melebihi nilai yang disetujui KPA.'] };
   return { no: 3, peran: ['ppk'], judul: 'Lengkapi metode dan kode RUP, lalu kirim ke PP', apa: kembali || 'Ini langkah terakhir Anda sebelum paket dikerjakan PP.', cek: ['Metode dan jenis belanja.', 'Kode RUP.', 'Penilaian tertulis PPK.', 'Spesifikasi setiap barang.'], buka: kembali ? [[2, 'Ubah harga'], [1, 'Ubah survei harga']] : null };
 }
@@ -126,11 +129,12 @@ async function halamanCetak(id) {
       <p class="kecil">Hilangkan centang pada dokumen yang tidak perlu dicetak.</p>
       <ul class="pilih-dok">${dok.map((d, n) => `<li><label class="centang"><input type="checkbox" data-n="${n}" checked> <span>${esc(d.nama)}${d.ttd ? ' <span class="label hijau">sudah ditandatangani</span>' : ''}</span></label></li>`).join('')}</ul>
       ${sudahTtd ? '<button type="button" class="kedua kecil-tombol" id="c-belum">Centang yang belum ditandatangani saja</button>' : ''}
+      ${centangMeterai(dok.map(d => d.html).join(''))}
       ${noFoto >= 0 ? `<label>${fotoBarang.length ? `${fotoBarang.length} foto barang dari Tim Pemeriksa sudah masuk ke lembar dokumentasi. Tambah foto lain` : 'Foto dokumentasi'}, paling banyak 4 <span class="kecil">(boleh dikosongkan; foto ini hanya dipakai untuk cetakan ini dan tidak disimpan di SAPI)</span><input id="c-foto" type="file" accept="image/*" multiple></label>` : ''}
       <button class="besar" id="c-cetak">Cetak / simpan PDF</button> <a class="tombol kedua" href="#/p/${k.id}?tab=surat">Kembali ke paket</a></section>
     ${word.length ? kotak('Word untuk penyedia', `<p>Dokumen yang perlu ditandatangani penyedia.</p>${tombolWord(word)}${catatanWord}`) : ''}</div>
     <div class="berkas">${dok.map((d, n) => `<div class="dok" data-dok="${n}">${d.html}</div>`).join('')}</div>`;
-  satukanPenutup(); pasangWord(isi, word, c.penyedia.nama);
+  satukanPenutup(); pasangMeterai(); pasangWord(isi, word, c.penyedia.nama);
   document.title = `Dokumen ${c.nomor} · ${k.nomor_paket}`.replace(/[\\/:*?"<>|]+/g, '-');
   const atur = () => {
     isi.querySelectorAll('[data-n]').forEach(x => { $(`[data-dok="${x.dataset.n}"]`).hidden = !x.checked; });

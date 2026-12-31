@@ -72,7 +72,7 @@ async function formPesanan(k, sisa, bentuk, aktif, ulang, harga, pembuat, suratP
     <label id="wadah-ppn" hidden>PPN (%)<input id="k-ppn" type="number" step="any" min="0" max="20" value="${esc(atur[0]?.nilai || '')}"></label></div>
     <div id="k-data-penyedia"></div>
     <table class="tabel-kartu"><thead><tr><th>Barang/jasa</th><th class="angka">Belum dipesan</th><th>Jumlah dipesan</th><th>Harga akhir per satuan (termasuk pajak)</th><th class="angka">Total</th></tr></thead><tbody>
-    ${sisa.map(i => `<tr data-item="${i.id}"><td data-label="Barang"><div>${esc(i.nama)}<br><span class="kecil">${esc(i.spesifikasi)}</span><div class="dari-pdf"></div></div></td><td class="angka" data-label="Belum dipesan">${angka(i.sisa)} ${esc(i.satuan)}</td>
+    ${sisa.map(i => `<tr data-item="${i.id}"><td data-label="Barang"><div>${esc(i.nama)}<br><span class="kecil">${esc([i.spesifikasi, k.gabungan ? i.formulir?.unit?.nama : ''].filter(Boolean).join(' · '))}</span><div class="dari-pdf"></div></div></td><td class="angka" data-label="Belum dipesan">${angka(i.sisa)} ${esc(i.satuan)}</td>
       <td data-label="Jumlah"><input class="j" type="number" step="any" min="0" max="${i.sisa}" value="${i.sisa}" aria-label="Jumlah ${esc(i.nama)}"></td><td data-label="Harga akhir"><div><input class="h" type="number" step="any" min="0" value="${esc(hargaAwal(i))}" aria-label="Harga ${esc(i.nama)}">${tetap.has(i.id) ? `<span class="kecil">harga PPK ${rp(tetap.get(i.id))}</span>` : ''}</div></td><td class="angka t" data-label="Total"></td></tr>`).join('')}</tbody></table>
     <p class="kecil">Isi 0 untuk barang yang tidak dipesan ke toko ini.</p><p class="total" id="k-total"></p><div id="k-ingat"></div>
     <details class="lipat"><summary class="kecil">Alamat kirim (boleh dilewati)</summary><div class="grid"><label class="penuh">Alamat kirim<input id="k-alamat" value="Puskesmas Menteng, Jalan Pegangsaan Barat Nomor 14, Jakarta Pusat"></label></div></details><p class="kecil">Berkas pesanan bisa diunggah setelah pesanannya tersimpan.</p>
@@ -160,7 +160,10 @@ async function formPesanan(k, sisa, bentuk, aktif, ulang, harga, pembuat, suratP
     if (cocok.pasti) pakaiPenyedia(cocok.pasti.id); else { $('#k-penyedia').value = ''; if (pdf.penyedia.nama) $('#k-tambah').onclick(); }
     if (pdf.barang.length && pdf.barang.every(b => b.total > 0)) pasangBarang(padankanBarang(sisa, pdf.barang)); else hitung();
   };
-  wadah.oninput = e => { if (e.target.id === 'k-mulai') mulaiSendiri = !!e.target.value; if (!e.target.matches('.p')) hitung(); };
+  wadah.oninput = e => { if (e.target.id === 'k-mulai') mulaiSendiri = !!e.target.value;
+    // Harga barang yang sama dari unit lain ikut terisi, supaya di surat tetap menjadi satu baris
+    if (e.target.matches('.h')) { const trs = wadahBaris(), n = trs.indexOf(e.target.closest('tr')); trs.forEach((tr, x) => { if (x !== n && kunciKembar(sisa[x]) === kunciKembar(sisa[n])) { const h = $('.h', tr); h.value = e.target.value; delete h.dataset.tepat; } }); }
+ if (!e.target.matches('.p')) hitung(); };
   wadah.onchange = e => {
     if (e.target.matches('.p')) return pasangBarang(wadahBaris().map(tr => +$('.p', tr).value));
     if (e.target.id === 'k-penyedia') periksaPenyedia();
@@ -527,8 +530,13 @@ function tabelHarga(k) {
     <tr><td colspan="5" rowspan="${pajak ? 3 : 1}"><i>Terbilang: ${esc(terbilang(k.total))}</i>${pajak ? '<br>Harga satuan sudah termasuk PPN.' : ''}</td><td class="angka"><b>Total</b></td><td class="angka"><b>${angka(k.total)}</b></td></tr>
     ${pajak ? `<tr><td class="angka">Dasar sebelum PPN</td><td class="angka">${angka(k.dpp)}</td></tr><tr><td class="angka">PPN ${angka(k.ppn_persen)}%</td><td class="angka">${angka(k.ppn)}</td></tr>` : ''}</table>`;
 }
-// Dua kolom tanda tangan yang tidak terpisah halaman
-const duaTtd = (...isi) => { const kolom = x => `<td>${x.atas}<br>${x.materai ? '<br><br><span class="kecil-cetak">meterai Rp10.000</span><br><br><br>' : '<br><br><br><br>'}<b><u>${esc(x.nama || '……………………')}</u></b><br>${x.bawah}</td>`;
+// Dua kolom tanda tangan yang tidak terpisah halaman.
+// BAST dan BAPP tidak wajib bermeterai (UU 10/2020 Pasal 7), jadi tempat meterai baru muncul bila dicentang.
+const RUANG_TTD = '<br><br><br><br>', RUANG_METERAI = '<br><br><span class="kecil-cetak">meterai Rp10.000</span><br><br><br>', AWAL_METERAI = '<span class="ruang-meterai">';
+const centangMeterai = html => html.includes(AWAL_METERAI) ? '<label class="centang"><input type="checkbox" id="pakai-meterai"> <span>Beri tempat meterai di BAST dan BAPP</span></label><p class="kecil">Tidak wajib. Centang hanya bila verifikator memintanya; berlaku untuk cetakan dan Word.</p>' : '';
+const denganMeterai = html => $('#pakai-meterai')?.checked ? html.replaceAll(AWAL_METERAI + RUANG_TTD, AWAL_METERAI + RUANG_METERAI) : html;
+const pasangMeterai = () => { const c = $('#pakai-meterai'); if (c) c.onchange = () => document.querySelectorAll('.ruang-meterai').forEach(x => { x.innerHTML = c.checked ? RUANG_METERAI : RUANG_TTD; }); };
+const duaTtd = (...isi) => { const kolom = x => `<td>${x.atas}<br>${x.materai ? AWAL_METERAI + RUANG_TTD + '</span>' : RUANG_TTD}<b><u>${esc(x.nama || '……………………')}</u></b><br>${x.bawah}</td>`;
   return `<table class="tanpa-garis dua-ttd"><tr>${isi.map(kolom).join('')}</tr></table>`; };
 const nip = p => 'NIP ' + esc(p?.nip || '……………………');
 
