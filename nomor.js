@@ -6,7 +6,7 @@
 const URUT_RENCENG = ['usulan_anggaran', 'nota_dinas_pptk', 'surat_kpa_ppk', 'surat_ppk_pp', 'ba_hasil_pl', 'surat_pesanan', 'bahp', 'bast', 'bast_kpa', 'bast_pengurus_barang', 'bapp'];
 const BA_RENCENG = ['bahp', 'bast', 'bast_kpa', 'bast_pengurus_barang', 'bapp'];
 const KODE_RENCENG = { usulan_anggaran: 'PN.01.00', nota_dinas_pptk: 'PN.01.00', surat_kpa_ppk: 'PN.01.00', surat_ppk_pp: 'PN.01.01', ba_hasil_pl: 'PN.01.01' };
-const dokumenRenceng = (dana, cara) => URUT_RENCENG.filter(j => (dana === 'APBD' || j !== 'usulan_anggaran') && (cara === 'pl' || !['ba_hasil_pl', 'surat_pesanan'].includes(j)));
+const dokumenRenceng = (dana, cara) => URUT_RENCENG.filter(j => (dana === 'APBD' || j !== 'usulan_anggaran') && (cara === 'pl' || !['ba_hasil_pl', 'surat_pesanan', 'bast'].includes(j)));
 
 // Hari kerja: Sabtu, Minggu, dan tanggal merah dilewati, sama dengan generator BAST lama
 const bukanHariKerja = (iso, libur) => [0, 6].includes(new Date(iso + 'T00:00:00Z').getUTCDay()) || libur.has(iso);
@@ -72,7 +72,7 @@ async function halamanNomor(paketId) {
       return `<tr data-j="${j}" data-kira="${kira ? 1 : ''}"><td data-label="Ambil"><input type="checkbox" ${ambil ? 'checked' : ''} aria-label="Ambil nomor ${esc(NAMA_SURAT[j])}"></td><td data-label="Dokumen">${esc(NAMA_SURAT[j])}</td><td data-label="Huruf">${ambil ? `<b>${String.fromCharCode(96 + n)}</b>` : '-'}</td>
         <td data-label="Tanggal"><input type="date" value="${t}" ${ambil ? '' : 'disabled'} aria-label="Tanggal ${esc(NAMA_SURAT[j])}"></td>
         <td>${!ambil ? '' : (kira ? '<span class="label kuning">perkiraan</span> ' : '') + (bukanHariKerja(t, libur) ? '<span class="label merah">hari libur</span>' : '')}</td></tr>`; }).join('')}</tbody></table>
-      <details class="jelas"><summary>Dari mana tanggalnya</summary><div>Dihitung seperti generator BAST lama: Surat PPK, Surat KPA, ${dana === 'APBD' ? 'Nota Dinas, dan usulan anggaran mundur 1, 2, 3, dan 4' : 'dan Nota Dinas mundur 1, 2, dan 3'} hari kerja dari tanggal surat pesanan. Berita acara memakai tanggal selesai diperiksa. Bila belum ada, tanggalnya perkiraan dan bisa dipastikan nanti di bawah.${cara === 'pl' ? '' : ' Surat pesanan INAPROC sudah punya nomor sendiri, jadi tidak ikut diambilkan nomor.'} Hari nomor ini diambil tetap tercatat di buku nomor.</div></details>
+      <details class="jelas"><summary>Dari mana tanggalnya</summary><div>Dihitung seperti generator BAST lama: Surat PPK, Surat KPA, ${dana === 'APBD' ? 'Nota Dinas, dan usulan anggaran mundur 1, 2, 3, dan 4' : 'dan Nota Dinas mundur 1, 2, dan 3'} hari kerja dari tanggal surat pesanan. Berita acara memakai tanggal selesai diperiksa. Bila belum ada, tanggalnya perkiraan dan bisa dipastikan nanti di bawah.${cara === 'pl' ? '' : ' Surat pesanan dan BAST penyedia dari INAPROC sudah punya nomor sendiri, jadi tidak ikut diambilkan nomor.'} Hari nomor ini diambil tetap tercatat di buku nomor.</div></details>
       <p><label class="centang"><input type="checkbox" id="r-yakin"> <span>Tanggal yang tidak ditandai perkiraan sudah saya cocokkan dengan kejadian sebenarnya.</span></label></p>
       <button id="r-ambil" class="besar" ${n ? '' : 'disabled'}>Ambil ${n} nomor sekaligus</button>`;
     $('#r-daftar').querySelectorAll('[data-j]').forEach(tr => {
@@ -200,6 +200,9 @@ async function halamanNomor(paketId) {
 const PENANDA_TANGAN = { nota_dinas_pptk: ['pptk'], usulan_anggaran: ['kapus'], surat_kpa_ppk: ['kapus'], bast_kpa: ['kapus'], bapp: ['kapus'], bast_pengurus_barang: ['kapus', 'pengurus_barang'] };
 const timPengadaan = () => ['pengadministrasi', 'pp', 'tenaga_pendukung_pp', 'ppk', 'admin'].some(punya);
 const bisaCatatTtd = s => timPengadaan() || !!s && (PENANDA_TANGAN[s.jenis] || []).some(punya);
+// Siapa yang membubuhkan tanda tangan, untuk menunjukkan giliran. Pengadministrasi mengurus semuanya.
+const TTD_SIAPA = { ...PENANDA_TANGAN, bast_kpa: ['ppk', 'kapus'], bast_pengurus_barang: ['kapus', 'pengurus_barang'], surat_ppk_pp: ['ppk'], surat_pesanan: ['pp'], spk: ['ppk'], surat_perjanjian: ['ppk'], bahp: ['ppk'], bast: ['ppk'], bapp: ['ppk', 'kapus'] };
+const giliranTtd = s => punya('pengadministrasi') || (TTD_SIAPA[s.jenis] || []).some(punya);
 const bukaMenuTtd = () => timPengadaan() || Object.values(PENANDA_TANGAN).flat().some(punya);
 // Terisi awal dengan tanggal surat, yaitu tanggal acc di SAPI; bisa diganti
 const isianTtd = s => `<span class="isian-ttd"><input type="date" data-s="${s.id}" min="${s.tanggal}" max="${isoHariIni()}" value="${s.tanggal <= isoHariIni() ? s.tanggal : ''}" aria-label="Tanggal tanda tangan basah ${esc(s.nomor)}"> <button class="kecil-tombol" data-catat="${s.id}" data-nomor="${esc(s.nomor)}">Catat</button></span>`;

@@ -9,7 +9,7 @@ async function kotakPemberitahuan() {
   const d = await rpc('pemberitahuan_saya');
   if (!d.length) return '';
   return `<section class="kartu notifikasi"><div class="kartu-judul"><h3>Pemberitahuan</h3><span class="angka-besar">${d.length}</span></div>
-    <ul>${d.map(n => `<li><div>${esc(n.isi)}<div class="kecil">${waktu(n.dibuat_pada)} · <a href="#/${n.paket_id ? 'p/' + n.paket_id + (n.jenis === 'dokumen_terbit' ? '?tab=surat' : '') : 'f/' + n.formulir_id}">Buka ${n.paket_id ? 'paket' : 'formulir'}</a></div></div>
+    <ul>${d.map(n => `<li><div>${esc(n.isi)}<div class="kecil">${waktu(n.dibuat_pada)} · ${n.perubahan_pagu_id ? `<a href="#/pagu/${n.perubahan_pagu_id}">Lihat perubahannya</a>` : `<a href="#/${n.paket_id ? 'p/' + n.paket_id + (n.jenis === 'dokumen_terbit' ? '?tab=surat' : '') : 'f/' + n.formulir_id}">Buka ${n.paket_id ? 'paket' : 'formulir'}</a>`}</div></div>
       <button class="kedua kecil-tombol" data-baca="${n.id}">Tandai sudah dibaca</button></li>`).join('')}</ul></section>`;
 }
 function pasangPemberitahuan() {
@@ -22,10 +22,10 @@ function pasangPemberitahuan() {
 
 // ---------- pagu, terpakai, akan terpakai, sisa ----------
 // permintaan: Map(id mata anggaran -> nilai yang sedang diperiksa), tidak ikut dihitung di "akan terpakai"
-async function panelAnggaran(wadah, permintaan, { formulir = null, paket = null, judul = 'Ketersediaan anggaran', label = 'Permintaan ini', ulang = null } = {}) {
+async function panelAnggaran(wadah, permintaan, { formulir = null, paket = null, judul = 'Ketersediaan anggaran', label = 'Permintaan ini', ket = '', ulang = null, siap = null } = {}) {
   const ids = [...permintaan.keys()].filter(Boolean);
   if (!wadah || !ids.length) return [];
-  const pos = await rpc('anggaran_pos', { p_ma: ids, p_formulir: formulir, p_paket: paket });
+  const pos = siap || await rpc('anggaran_pos', { p_ma: ids, p_formulir: formulir, p_paket: paket });
   if (!pos.length) return [];
   const bisaGeser = punya('perencana') && ulang;
   wadah.innerHTML = kotak(judul, pos.map(p => {
@@ -37,7 +37,7 @@ async function panelAnggaran(wadah, permintaan, { formulir = null, paket = null,
       ${akhir < 0 ? `<p class="kecil teks-merah">Kurang ${rp(-akhir)}. Permintaan tetap bisa dilanjutkan, dan PPTK serta KPA mendapat pemberitahuan.</p>` : ''}
       <div class="baris-tombol"><button class="kedua kecil-tombol" data-rinci="${p.id}">Lihat rincian pemakaian</button>${bisaGeser ? `<button class="kedua kecil-tombol" data-geser="${p.id}" data-kurang="${akhir < 0 ? -akhir : ''}">Tambah pagu dari pos lain</button>` : ''}</div>
       <div data-wadah="${p.id}"></div></div>`;
-  }).join('') + '<details class="jelas"><summary>Arti "akan terpakai"</summary><div>"Akan terpakai" adalah permintaan yang sudah diparaf Perencana atau disetujui tetapi belum dipesan. Belanja di luar SAPI dibaca dari Kertas Kerja Perencana.</div></details>');
+  }).join('') + (ket ? `<p class="kecil">${ket}</p>` : '') + '<details class="jelas"><summary>Arti "akan terpakai"</summary><div>"Akan terpakai" adalah permintaan yang sudah diparaf Perencana atau disetujui tetapi belum dipesan. Belanja di luar SAPI dibaca dari Kertas Kerja Perencana.</div></details>');
   wadah.querySelectorAll('[data-rinci]').forEach(b => tekan(b, async () => {
     const w = $(`[data-wadah="${b.dataset.rinci}"]`, wadah);
     if (w.dataset.isi === 'rinci') { w.innerHTML = ''; w.dataset.isi = ''; return; }
@@ -55,7 +55,7 @@ async function panelAnggaran(wadah, permintaan, { formulir = null, paket = null,
       <label>Nilai yang digeser (Rp) <span class="wajib">*</span><input id="g-nilai" type="number" min="1" step="any" value="${esc(b.dataset.kurang)}"></label>
       <label class="penuh">Alasan <span class="wajib">*</span><textarea id="g-alasan" placeholder="mis. kebutuhan pemeliharaan AC lebih besar dari rencana"></textarea></label></div>
       <div id="g-ingat"></div><button id="g-simpan">Geser anggaran</button> <button class="kedua" id="g-batal">Batal</button>
-      <details class="jelas"><summary>Akibat pergeseran</summary><div>Pagu kedua pos langsung berubah, termasuk di Kertas Kerja Perencana, dan tercatat di riwayat pergeseran.</div></details></div>`;
+      <details class="jelas"><summary>Akibat pergeseran</summary><div>Pagu kedua pos langsung berubah, termasuk di Kertas Kerja Perencana, dan tercatat di riwayat perubahan pagu. PPTK dan Kepala Puskesmas mendapat pemberitahuan.</div></details></div>`;
     const ingat = () => {
       const m = semua.find(x => x.id === $('#g-dari').value), n = +$('#g-nilai').value || 0, t = [];
       if (m && m.belanja_modal !== ke.belanja_modal) t.push(`Pergeseran ini antara belanja modal dan non-modal. Pastikan ke PPKD dulu, karena pergeseran di luar pagu jenis belanja DPA tidak cukup dilakukan secara internal (Permendagri 79/2018 Pasal 61).`);
@@ -161,14 +161,16 @@ function catatRinci(el) {
   $('.t-catatan', el).textContent = $('.rinci-temuan', el).hidden ? c.join(' · ') : '';
 }
 const jumlahItem = i => Number(i.jumlah_disetujui ?? i.jumlah_diminta);
-const isianTemuan = (item, temuan, { judul = 'Survei harga per barang', ket = 'Isi 3 sampai 5 harga untuk setiap barang. Satu atau dua harga boleh bila alasannya ditulis.', acuan = 'Calon penyedia', minimal = 3 } = {}) => `<h4>${judul}</h4>${ket ? `<p class="kecil">${ket}</p>` : ''}<details class="jelas"><summary>Cara mengisi</summary><div>Satu baris untuk satu harga. Pajak, ongkos kirim, tanggal cek, dan pilihan "Jangan dihitung" ada di tombol Rincian. Kalau tidak dibuka, harganya dianggap sudah termasuk PPN, tanpa ongkos kirim, dan dicek hari ini. Baris yang kosong tidak ikut disimpan.</div></details>
+const isianTemuan = (item, temuan, { judul = 'Survei harga per barang', ket = 'Isi 3 sampai 5 harga untuk setiap barang. Satu atau dua harga boleh bila alasannya ditulis.', acuan = 'Calon penyedia', minimal = 3 } = {}) => `<h4>${judul}</h4>${ket ? `<p class="kecil">${ket}</p>` : ''}<details class="jelas"><summary>Cara mengisi</summary><div>Satu baris untuk satu harga. Pajak, ongkos kirim, tanggal cek, dan pilihan "Jangan dihitung" ada di tombol Rincian. Kalau tidak dibuka, harganya dianggap sudah termasuk PPN, tanpa ongkos kirim, dan dicek hari ini. Baris yang kosong tidak ikut disimpan. Tombol Tempel mengisi nama, penyedia, dan harga dari salinan halaman produk.</div></details>
   ${item.map(i => { const t = temuan.filter(x => x.item_id === i.id); return `<div class="temuan-barang" data-item="${i.id}" data-acuan="${esc(acuan)}" data-minimal="${minimal}"><b>${esc(i.nama)}</b> <span class="kecil">${angka(jumlahItem(i))} ${esc(i.satuan)}${Number(i.harga_satuan) ? ` · perkiraan ${rp(i.harga_satuan)}` : ''}${i.spesifikasi ? ' · ' + esc(i.spesifikasi) : ''}</span>
-    ${kepalaTemuan(acuan)}<div class="daftar-temuan">${[...t, ...Array(Math.max(0, minimal - t.length)).fill({})].map(x => barisTemuan(x, acuan)).join('')}</div><button type="button" class="kedua kecil-tombol" data-tambah-temuan>+ Tambah harga</button><div class="ringkas-harga kecil"></div></div>`; }).join('')}`;
+    ${kepalaTemuan(acuan)}<div class="daftar-temuan">${[...t, ...Array(Math.max(0, minimal - t.length)).fill({})].map(x => barisTemuan(x, acuan)).join('')}</div><button type="button" class="kedua kecil-tombol" data-tambah-temuan>+ Tambah harga</button> <button type="button" class="kedua kecil-tombol" data-tempel aria-expanded="false">Tempel dari INAPROC atau toko</button><div class="kotak-tempel" hidden></div><div class="ringkas-harga kecil"></div></div>`; }).join('')}`;
 function pasangTemuan(wadah, berubah = () => { }) {
   wadah.querySelectorAll('.temuan-barang').forEach(b => {
     const daftar = $('.daftar-temuan', b), tambah = $('[data-tambah-temuan]', b);
     const batas = () => { tambah.hidden = daftar.children.length >= 5; };
-    tambah.onclick = () => { daftar.insertAdjacentHTML('beforeend', barisTemuan({}, b.dataset.acuan)); batas(); $('.baris-temuan:last-child .t-produk', daftar).focus(); berubah(); };
+    const tambahBaris = () => { daftar.insertAdjacentHTML('beforeend', barisTemuan({}, b.dataset.acuan)); batas(); return daftar.lastElementChild; };
+    pasangTempel(b, daftar, tambahBaris, berubah);
+    tambah.onclick = () => { tambahBaris(); $('.baris-temuan:last-child .t-produk', daftar).focus(); berubah(); };
     daftar.querySelectorAll('.baris-temuan').forEach(catatRinci);
     daftar.addEventListener('click', e => { const r = e.target.closest('.t-rinci'); if (r) { const el = r.closest('.baris-temuan'); bukaRinci(el, $('.rinci-temuan', el).hidden); }
       if (e.target.closest('[data-hapus-temuan]')) { e.target.closest('.baris-temuan').remove(); batas(); berubah(); } });
@@ -233,7 +235,7 @@ async function gambarPenetapan(wadah, { k, item, temuan, usulan, harga, bisa, ul
       <td class="angka" data-label="Harga ditetapkan"><input class="h-item" data-item="${i.id}" type="number" min="1" step="any" value="${esc(awal(i))}" aria-label="Harga ditetapkan ${esc(i.nama)}"></td></tr>`; }).join('')}</tbody></table>
     <p class="total">Nilai: <span id="h-total"></span> <span class="kecil">dari ${rp(k.nilai_perkiraan)} yang disetujui KPA</span></p><div id="h-ingat"></div>
     <div class="grid"><label>Tanggal penetapan <span class="wajib">*</span><input type="date" id="h-tgl" max="${isoHariIni()}" value="${esc(k.tanggal_hps || isoHariIni())}"></label>
-      <label>PPN<select id="h-ppn"><option value="ya">Harga di atas sudah termasuk PPN ${angka(PPN.persen)}%</option><option value="tidak" ${k.hps_ppn === false ? 'selected' : ''}>Tidak dikenai PPN</option></select></label>
+      <label>PPN pada harga di atas<select id="h-ppn"><option value="ya">Termasuk PPN ${angka(PPN.persen)}%</option><option value="tidak" ${k.hps_ppn === false ? 'selected' : ''}>Tidak dikenai PPN</option></select></label>
       <label class="penuh">Alasan <span class="kecil">(wajib bila berbeda dari usulan atau belum ada survei)</span><textarea id="h-alasan">${esc(k.alasan_harga)}</textarea></label></div>
     <div class="aksi-utama"><button id="h-simpan" class="besar">Tetapkan harga</button></div>`, 'PPK');
   const isian = [...wadah.querySelectorAll('.h-item')], tombol = $('#h-simpan'), total = () => isian.reduce((t, x) => t + (+x.value || 0) * jumlahItem(item.find(i => i.id === x.dataset.item)), 0);
@@ -455,20 +457,20 @@ async function bagianTambahanFormulir({ f, item, giliran, peranLangkah, ulang })
   // Harga penawaran (perbaikan dan pemeliharaan) atau survei lebih awal (mendesak) oleh PP
   const isiHarga = f.status === 'ditahan' && f.harga_diminta_pada, dini = dalamParaf && f.mendesak && f.mendesak_putusan === 'disahkan';
   if (!pejabat()) return;
-  await ambilPpn();
-  const temuan = item.length ? await q(sb.from('temuan_katalog').select('*').in('item_id', item.map(i => i.id)).order('urut')) : [];
+  const [temuan] = await Promise.all([item.length ? q(sb.from('temuan_katalog').select('*').in('item_id', item.map(i => i.id)).order('urut')) : [], ambilPpn()]);
   if (!(pp && (isiHarga || dini))) { if (temuan.length && f.status !== 'disetujui') $('#survei').innerHTML = kotak(f.harga_diisi_pada ? 'Harga penawaran dari PP' : 'Survei harga', tabelTemuan(item, temuan)); return; }
   $('#aksi-lain').insertAdjacentHTML('beforeend', kotak(isiHarga ? 'Harga penawaran' : 'Survei harga lebih awal', `<div id="isian-pp">${isianTemuan(item, temuan, isiHarga ? { judul: 'Harga penawaran per pekerjaan', ket: 'Isi harga dari penyedia yang sudah memeriksa kerusakannya. Pilih satu harga yang dipakai di formulir untuk setiap pekerjaan; pembanding lain boleh ditambahkan.', acuan: 'Pakai harga ini', minimal: 0 } : { ket: 'Permintaan ini sudah disahkan mendesak, jadi harganya bisa disurvei sambil menunggu paraf. Hasilnya terbawa ke paket setelah Kapus menyetujui.' })}</div>
     ${isiHarga ? '<label>Catatan untuk Perencana<textarea id="cat-harga" placeholder="mis. teknisi sudah memeriksa, kompresor perlu diganti"></textarea></label>' : ''}<button id="kirim-harga" class="besar">${isiHarga ? 'Simpan & kembalikan ke Perencana' : 'Simpan survei'}</button>`, 'PP / Tenaga Pendukung PP'));
   if (isiHarga || !temuan.length) $('#aksi-lain').lastElementChild.classList.add('sorot');
   pasangTemuan($('#isian-pp'));
   if (isiHarga) $('#isian-pp').querySelectorAll('.temuan-barang').forEach(b => { if (!$('.baris-temuan', b)) { $('.daftar-temuan', b).innerHTML = barisTemuan({ sumber: 'lain', acuan: true }, b.dataset.acuan); } });
+  pasangDraf('f' + f.id, $('#isian-pp'), temuan, () => { });
   tekan($('#kirim-harga'), async () => {
     const t = bacaTemuan($('#isian-pp')); if (!t) return;
-    if (!isiHarga) { if (!t.length) return pesan('Isi minimal satu harga.', true); await rpc('simpan_survei_dini', { p_formulir: f.id, p_temuan: t }); setNotis('✓ Survei harga tersimpan.'); return ulang(); }
+    if (!isiHarga) { if (!t.length) return pesan('Isi minimal satu harga.', true); await rpc('simpan_survei_dini', { p_formulir: f.id, p_temuan: t }); hapusDraf('f' + f.id); setNotis('✓ Survei harga tersimpan.'); return ulang(); }
     const kurang = item.filter(i => !t.some(x => x.item_id === i.id && x.acuan && Number(x.harga) > 0)).map(i => i.nama);
     if (kurang.length) return pesan('Pilih harga yang dipakai untuk: ' + kurang.join(', ') + '.', true);
-    await rpc('pp_isi_harga', { p_id: f.id, p_temuan: t, p_catatan: $('#cat-harga').value.trim() || null }); setNotis('✓ Harga sudah masuk ke formulir dan kembali ke Perencana.'); ulang();
+    await rpc('pp_isi_harga', { p_id: f.id, p_temuan: t, p_catatan: $('#cat-harga').value.trim() || null }); hapusDraf('f' + f.id); setNotis('✓ Harga sudah masuk ke formulir dan kembali ke Perencana.'); ulang();
   });
 }
 
@@ -477,12 +479,13 @@ async function halamanAnggaran(idAwal) {
   const isi = $('#isi'); isi.innerHTML = '<p>Memuat…</p>';
   if (!bisaBukaAnggaran()) { isi.innerHTML = judulHalaman('Anggaran', [['', 'Anggaran']]) + '<p>Halaman ini untuk pejabat pengelola anggaran.</p>'; return; }
   const tahun = KONFIG.tahunAnggaranBawaan, ma = await q(sb.from('mata_anggaran').select('id').eq('tahun', tahun).eq('aktif', true));
-  const [pos, geser] = await Promise.all([rpc('anggaran_pos', { p_ma: ma.map(m => m.id) }), q(sb.from('pergeseran_anggaran').select('*, dari:mata_anggaran!pergeseran_anggaran_dari_id_fkey(kode,pekerjaan), ke:mata_anggaran!pergeseran_anggaran_ke_id_fkey(kode,pekerjaan), pegawai(nama)').eq('tahun', tahun).order('pada', { ascending: false }).limit(100))]);
+  const [pos, riwayat] = await Promise.all([rpc('anggaran_pos', { p_ma: ma.map(m => m.id) }), ambilPerubahan(tahun)]);
   const jml = f => pos.reduce((t, p) => t + Number(p[f]), 0), sel = n => Number(n) < 0 ? `<span class="teks-merah">−${rp(-n)} ⚠</span>` : rp(n);
   isi.innerHTML = `${judulHalaman('Anggaran BLUD ' + tahun, [['', 'Anggaran']])}${ambilNotis()}
     <div class="ubin">${[['pagu', 'pagu'], ['terpakai', 'sudah terpakai'], ['akan', 'akan terpakai'], ['sisa', 'sisa']].map(([k, t]) => `<div><b class="uang">${rp(jml(k))}</b><span>${t}</span></div>`).join('')}</div>
-    ${kotak('Per pos anggaran', `<p class="kecil">Tekan nama pos untuk melihat dipakai apa saja.</p><label>Cari pos<input id="a-cari" placeholder="kode atau nama pos"></label><table class="tabel-kartu"><thead><tr><th>Pos</th><th class="angka">Pagu</th><th class="angka">Sudah terpakai</th><th class="angka">Akan terpakai</th><th class="angka">Sisa</th></tr></thead><tbody>${pos.map(p => `<tr data-cari="${esc((p.kode + ' ' + p.pekerjaan).toLowerCase())}"><td data-label="Pos"><button class="sebagai-tautan" data-pos="${p.id}" aria-expanded="false">${esc(p.kode)} ${esc(p.pekerjaan)}</button></td><td class="angka" data-label="Pagu">${rp(p.pagu)}</td><td class="angka" data-label="Sudah terpakai">${rp(p.terpakai)}</td><td class="angka" data-label="Akan terpakai">${rp(p.akan)}</td><td class="angka" data-label="Sisa">${sel(p.sisa)}</td></tr>`).join('')}</tbody></table>`)}
-    ${kotak('Riwayat pergeseran', geser.length ? `<table class="tabel-kartu"><thead><tr><th>Waktu</th><th>Dari</th><th>Ke</th><th class="angka">Nilai</th><th>Alasan</th></tr></thead><tbody>${geser.map(g => `<tr><td data-label="Waktu"><div>${waktu(g.pada)}<div class="kecil">${esc(g.pegawai?.nama)}</div></div></td><td data-label="Dari">${esc(g.dari?.kode)} ${esc(g.dari?.pekerjaan)}</td><td data-label="Ke">${esc(g.ke?.kode)} ${esc(g.ke?.pekerjaan)}</td><td class="angka" data-label="Nilai">${rp(g.nilai)}</td><td data-label="Alasan"><div>${esc(g.alasan)}${g.lintas_jenis ? '<div class="kecil teks-merah">antara modal dan non-modal</div>' : ''}</div></td></tr>`).join('')}</tbody></table>` : '<p class="kecil">Belum ada pergeseran.</p>')}`;
+    ${punya('perencana') ? '<p><a class="tombol" href="#/pagu">Ubah pagu</a></p>' : ''}
+    ${kotak('Per pos anggaran', `<p class="kecil">Tekan nama pos untuk melihat dipakai apa saja. Daftar ini berisi pos yang bisa dipilih di formulir.</p><label>Cari pos<input id="a-cari" placeholder="kode atau nama pos"></label><table class="tabel-kartu"><thead><tr><th>Pos</th><th class="angka">Pagu</th><th class="angka">Sudah terpakai</th><th class="angka">Akan terpakai</th><th class="angka">Sisa</th></tr></thead><tbody>${pos.map(p => `<tr data-cari="${esc((p.kode + ' ' + p.pekerjaan).toLowerCase())}"><td data-label="Pos"><button class="sebagai-tautan" data-pos="${p.id}" aria-expanded="false">${esc(p.kode)} ${esc(p.pekerjaan)}</button></td><td class="angka" data-label="Pagu">${rp(p.pagu)}</td><td class="angka" data-label="Sudah terpakai">${rp(p.terpakai)}</td><td class="angka" data-label="Akan terpakai">${rp(p.akan)}</td><td class="angka" data-label="Sisa">${sel(p.sisa)}</td></tr>`).join('')}</tbody></table>`)}
+    ${riwayatPagu(riwayat)}`;
   $('#a-cari').oninput = e => { const c = e.target.value.trim().toLowerCase(); tutup(); isi.querySelectorAll('[data-cari]').forEach(r => { r.hidden = !r.dataset.cari.includes(c); }); };
   // Rincian dibuka tepat di bawah baris yang ditekan (v24), jadi terlihat walaupun daftarnya panjang
   const tutup = () => { isi.querySelectorAll('.rinci-pos').forEach(r => r.remove()); isi.querySelectorAll('[data-pos]').forEach(b => b.setAttribute('aria-expanded', 'false')); };
